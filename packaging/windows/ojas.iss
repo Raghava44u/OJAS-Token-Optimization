@@ -17,10 +17,27 @@ OutputDir=..\..\dist
 OutputBaseFilename=OJAS-Layer-{#Version}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
+ChangesEnvironment=yes
 
 [Files]
 Source: "{#BinaryPath}"; DestDir: "{app}"; DestName: "ojas.exe"; Flags: ignoreversion
 Source: "open-ojas.vbs"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(ExpandConstant('{app}'))
+
+[Code]
+function NeedsAddPath(Param: string): boolean;
+var
+  OrigPath: string;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath) then
+  begin
+    Result := True;
+    exit;
+  end;
+  Result := Pos(';' + UpperCase(Param) + ';', ';' + UpperCase(OrigPath) + ';') = 0;
+end;
 
 [Icons]
 Name: "{userprograms}\OJAS-Layer"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-ojas.vbs"""

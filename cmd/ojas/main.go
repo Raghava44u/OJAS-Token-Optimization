@@ -185,7 +185,7 @@ Usage:
   ojas mcp                             Start MCP server over stdio
   ojas hook <client>                   Process one supported host hook via stdio
   ojas index <repo_path>               Index or incrementally update a repository
-  ojas optimize --repo <p> --query <q> Optimize context for a task
+  ojas optimize --repo <p> --query <q> Optimize context for a task [--format json|text] [--include-details] [--log <f>] [--model <m>]
   ojas distill <log_file>              Distill noisy terminal/test logs
   ojas install [clients...]            Install the CLI for the current user and run setup
   ojas setup [clients...]              Detect and connect local coding environments

@@ -2,10 +2,11 @@ name: Verify and build OJAS-Layer installers
 on:
   push:
     branches: [ojas-optimization]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   installers:
@@ -23,6 +24,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Determine version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=1.0.0" >> "$GITHUB_OUTPUT"
+          fi
       - name: Test
         run: go test ./...
       - name: Build release binary
@@ -35,14 +45,14 @@ jobs:
       - name: Package macOS
         if: matrix.target == 'darwin'
         run: |
-          bash packaging/macos/package.sh dist/ojas-darwin-arm64 dist/OJAS-Layer-macos-arm64.pkg 1.0.0
+          bash packaging/macos/package.sh dist/ojas-darwin-arm64 dist/OJAS-Layer-macos-arm64.pkg "${{ steps.ver.outputs.version }}"
           pkgutil --expand-full dist/OJAS-Layer-macos-arm64.pkg "$RUNNER_TEMP/ojas-payload"
           bash scripts/smoke-onboarding.sh "$RUNNER_TEMP/ojas-payload/Payload/usr/local/bin/ojas"
       - name: Package and exercise Linux install and reinstall
         if: matrix.target == 'linux'
         shell: bash
         run: |
-          bash packaging/linux/package.sh dist/ojas-linux-amd64 dist/OJAS-Layer-linux-amd64.deb 1.0.0 amd64
+          bash packaging/linux/package.sh dist/ojas-linux-amd64 dist/OJAS-Layer-linux-amd64.deb "${{ steps.ver.outputs.version }}" amd64
           sudo apt-get install -y ./dist/OJAS-Layer-linux-amd64.deb
           bash scripts/smoke-onboarding.sh /usr/bin/ojas
           sudo dpkg -r ojas-layer
@@ -56,7 +66,7 @@ jobs:
           choco install innosetup --yes --no-progress
           $iscc = Join-Path "${env:ProgramFiles(x86)}" "Inno Setup 6\ISCC.exe"
           $binary = (Resolve-Path dist/ojas-windows-amd64.exe).Path
-          & $iscc /DVersion=1.0.0 "/DBinaryPath=$binary" packaging/windows/ojas.iss
+          & $iscc "/DVersion=${{ steps.ver.outputs.version }}" "/DBinaryPath=$binary" packaging/windows/ojas.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise Windows install and reinstall
         if: matrix.target == 'windows'
@@ -85,3 +95,20 @@ jobs:
           name: ojas-${{ matrix.target }}-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
+
+  release:
+    needs: installers
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
