@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -17,12 +19,13 @@ import (
 
 // Config configures the local AI Gateway.
 type Config struct {
-	OpenAIBaseURL    string
-	AnthropicBaseURL string
-	DeepSeekBaseURL  string
-	GeminiBaseURL    string
-	OllamaBaseURL    string
-	GatewayToken     string
+	OpenAIBaseURL     string
+	AnthropicBaseURL  string
+	DeepSeekBaseURL   string
+	GeminiBaseURL     string
+	OllamaBaseURL     string
+	GatewayToken      string
+	CompatibleBaseURL string
 }
 
 // Gateway proxies AI requests through OJAS-Layer optimization to the chosen provider.
@@ -104,6 +107,10 @@ func (g *Gateway) HandleOpenAIChat(w http.ResponseWriter, r *http.Request) {
 
 	outBody, _ := json.Marshal(payload)
 	targetURL := g.upstreamURL(provider, "/v1/chat/completions")
+	if targetURL == "" {
+		http.Error(w, "This provider is available through MCP. For gateway use, configure an OpenAI-compatible upstream and select X-OJAS-Provider: custom.", http.StatusBadRequest)
+		return
+	}
 
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(outBody))
 	if err != nil {
@@ -218,11 +225,23 @@ func (g *Gateway) upstreamURL(provider, path string) string {
 	case "ollama":
 		return strings.TrimRight(g.Config.OllamaBaseURL, "/") + path
 	case "anthropic":
-		return strings.TrimRight(g.Config.AnthropicBaseURL, "/") + "/v1/messages"
+		return ""
 	case "gemini":
-		return strings.TrimRight(g.Config.GeminiBaseURL, "/") + "/v1beta/openai" + path
-	default:
+		return strings.TrimRight(g.Config.GeminiBaseURL, "/") + "/v1beta/openai/chat/completions"
+	case "custom":
+		u, err := url.Parse(g.Config.CompatibleBaseURL)
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return ""
+		}
+		ip := net.ParseIP(u.Hostname())
+		if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || ip != nil && ip.IsLoopback())) {
+			return ""
+		}
+		return strings.TrimRight(u.String(), "/") + "/chat/completions"
+	case "openai":
 		return strings.TrimRight(g.Config.OpenAIBaseURL, "/") + path
+	default:
+		return ""
 	}
 }
 

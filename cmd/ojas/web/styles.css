@@ -62,3 +62,11 @@ button.primary {
   border-radius: 6px; cursor: pointer; font-weight: 600;
 }
 pre { background: #05080f; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+
+.integration-card { min-width: 0; }
+.integration-card p { margin: .5rem 0; }
+.integration-card code { overflow-wrap: anywhere; }
+.integration-state { font-weight: 650; }
+.integration-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin: .9rem 0; }
+.integration-actions button:disabled { opacity: .45; cursor: default; }
+.integration-intro { margin-top: 0; }

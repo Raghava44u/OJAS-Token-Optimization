@@ -26,7 +26,9 @@ document.querySelectorAll('#nav button').forEach(btn => {
 
 async function api(path, opts) {
   const res = await fetch(path, opts);
-  return res.json();
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || 'Request failed');
+  return body;
 }
 
 async function renderView(view) {
@@ -61,13 +63,7 @@ async function renderView(view) {
         </table>
       </div>`;
   } else if (view === 'integrations') {
-    container.innerHTML = `
-      <div class="grid">
-        <div class="card"><h3>VS Code Extension</h3><p>Connects to 127.0.0.1:4242 for indexing, optimization, and status bar savings.</p></div>
-        <div class="card"><h3>Cursor</h3><p>MCP Server (<code>ojas mcp</code>) + <code>.cursorrules</code> context retrieval.</p></div>
-        <div class="card"><h3>Google Antigravity</h3><p>MCP Server (<code>ojas mcp</code>) for AST selection, log distillation, and retrieval.</p></div>
-        <div class="card"><h3>Claude Code</h3><p>MCP Server + lifecycle hooks (<code>PreCompact</code> / <code>UserPromptSubmit</code>).</p></div>
-      </div>`;
+    await renderIntegrations();
   } else if (view === 'providers') {
     const providers = await api('/api/providers');
     container.innerHTML = `
@@ -137,4 +133,77 @@ window.testDistill = async () => {
   document.getElementById('distill-out').textContent = JSON.stringify(res, null, 2);
 };
 
-renderView('overview');
+async function renderIntegrations() {
+  const element = (tag, text, className) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (className) el.className = className;
+    return el;
+  };
+  const intro = element('p', 'Connect local coding apps to OJAS-Layer. MCP tools run on demand and use your existing coding app account and model.', 'integration-intro');
+  const info = element('p', 'The local gateway optimizes requests from clients explicitly configured to use it. An MCP connection does not redirect AI requests.');
+  const grid = element('div', '', 'grid');
+  container.replaceChildren(intro, info, grid);
+  try {
+    const clients = await api('/api/integrations');
+    if (!grid.isConnected) return;
+    for (const client of clients) {
+      const card = element('section', '', 'card integration-card');
+      const status = element('p', client.state, 'integration-state');
+      status.setAttribute('role', 'status');
+      const message = element('p', client.message || client.next);
+      const actions = element('div', '', 'integration-actions');
+      const registered = client.state === 'configured';
+      card.append(element('h3', client.name), element('p', (client.installed ? 'Detected' : 'Installation not detected') + ' · ' + client.method), status, message);
+      const details = element('details', '');
+      details.append(element('summary', 'Troubleshooting'), element('p', client.next), element('code', client.path));
+      function button(label, action, enabled) {
+        const control = element('button', label, action === 'connect' ? 'primary' : '');
+        control.disabled = !enabled;
+        control.addEventListener('click', async () => {
+          const buttons = [...actions.querySelectorAll('button')];
+          const disabled = buttons.map(b => b.disabled);
+          buttons.forEach(b => b.disabled = true);
+          status.textContent = 'Checking…';
+          let changed = false;
+          try {
+            const result = await api('/api/integrations', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-OJAS-Dashboard': '1'},
+              body: JSON.stringify({client: client.id, action})
+            });
+            changed = action !== 'test';
+            status.textContent = result.state;
+            if (result.tools) message.textContent = result.tools.length + ' tools verified over MCP ' + result.protocol + '. ' + result.next;
+            if (changed && grid.isConnected) {
+              await renderIntegrations();
+              const resultLine = element('p', client.name + ' · ' + result.state + (result.tools ? ' · ' + result.tools.length + ' tools verified' : ''));
+              resultLine.setAttribute('role', 'status');
+              if (viewTitle.textContent === 'Integrations') container.prepend(resultLine);
+            }
+          } catch (error) {
+            status.textContent = 'Action needs attention';
+            message.textContent = error.message;
+          } finally {
+            buttons.forEach((b, i) => b.disabled = disabled[i]);
+          }
+        });
+        actions.append(control);
+      }
+      button('Connect', 'connect', client.installed && client.state === 'not configured');
+      button('Test connection', 'test', registered);
+      button('Disconnect', 'disconnect', client.managed);
+      card.append(actions, details);
+      grid.append(card);
+    }
+  } catch (error) {
+    if (grid.isConnected) grid.append(element('p', error.message));
+  }
+}
+
+const firstView = location.hash === '#integrations' ? 'integrations' : 'overview';
+if (firstView === 'integrations') {
+  document.querySelector('#nav .active')?.classList.remove('active');
+  document.querySelector('[data-view="integrations"]')?.classList.add('active');
+}
+renderView(firstView);

@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/engine"
@@ -11,12 +13,22 @@ func TestMCPInitializeAndToolsList(t *testing.T) {
 	eng, _ := engine.New(t.TempDir())
 	srv := &Server{Engine: eng}
 
-	resp := srv.HandleRequest(rpcRequest{JSONRPC: "2.0", ID: 1, Method: "initialize"})
+	initParams, _ := json.Marshal(map[string]any{"protocolVersion": "2025-03-26"})
+	resp := srv.HandleRequest(rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "initialize", Params: initParams})
 	if resp.Error != nil {
 		t.Fatalf("initialize error: %+v", resp.Error)
 	}
+	resMap := resp.Result.(map[string]any)
+	if resMap["protocolVersion"] != "2025-03-26" {
+		t.Fatalf("expected negotiated protocolVersion 2025-03-26, got %v", resMap["protocolVersion"])
+	}
 
-	listResp := srv.HandleRequest(rpcRequest{JSONRPC: "2.0", ID: 2, Method: "tools/list"})
+	pingResp := srv.HandleRequest(rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`4`), Method: "ping"})
+	if pingResp.Error != nil {
+		t.Fatalf("ping error: %+v", pingResp.Error)
+	}
+
+	listResp := srv.HandleRequest(rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`2`), Method: "tools/list"})
 	if listResp.Error != nil {
 		t.Fatalf("tools/list error: %+v", listResp.Error)
 	}
@@ -25,8 +37,21 @@ func TestMCPInitializeAndToolsList(t *testing.T) {
 		"name":      "ojas_distill_log",
 		"arguments": map[string]any{"raw_log": "[pretest] noise\nAssertionError: 1 !== 2 at app.ts:10\n"},
 	})
-	callResp := srv.HandleRequest(rpcRequest{JSONRPC: "2.0", ID: 3, Method: "tools/call", Params: params})
+	callResp := srv.HandleRequest(rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`3`), Method: "tools/call", Params: params})
 	if callResp.Error != nil {
 		t.Fatalf("tools/call error: %+v", callResp.Error)
+	}
+
+	// Test ServeStdio EOF and notification handling
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}` + "\n" +
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
+		`{"jsonrpc":"2.0","id":2,"method":"ping"}` + "\n")
+	var out bytes.Buffer
+	if err := srv.ServeStdio(in, &out); err != nil {
+		t.Fatalf("ServeStdio returned error on EOF: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 responses (notification ignored), got %d: %s", len(lines), out.String())
 	}
 }

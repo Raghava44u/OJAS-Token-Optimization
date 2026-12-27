@@ -14,12 +14,12 @@ OJAS-Layer is a local-first, cross-platform AI context optimization platform pos
 - **Token Analytics & Local AI Gateway** (`internal/analytics`, `internal/gateway`): OpenAI-compatible gateway (`127.0.0.1:4242/v1/chat/completions`), streaming support, bypass headers, and CSV/PDF-ready reporting.
 - **MCP Server & 12-Screen Dashboard** (`internal/mcp`, `cmd/ojas/web`): Native JSON-RPC 2.0 MCP server (`ojas mcp`) and embedded local web dashboard (`ojas serve`).
 
-## Quick Start
+## Quick start
 
-```bash
-go build -o ojas ./cmd/ojas
-./ojas serve
-# Open http://127.0.0.1:4242
-```
+1. Download and run the installer for your OS. See [Installation](INSTALLATION.md#install-and-connect-ojas-layer).
+2. Open OJAS-Layer from your application launcher. On **Integrations**, click **Connect** for your coding application.
+3. Use **Test connection** to verify the OJAS MCP tools. Restart the client session or approve the server if prompted.
+
+To run setup from a terminal, use **ojas setup**. Your coding app keeps its existing AI account and model. The local gateway is a separate, opt-in integration.
 
 See [INSTALLATION.md](INSTALLATION.md), [ARCHITECTURE.md](ARCHITECTURE.md), [INTEGRATIONS.md](INTEGRATIONS.md), [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), and [docs/API.md](docs/API.md).

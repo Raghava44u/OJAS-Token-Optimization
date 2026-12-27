@@ -1,24 +1,14 @@
-# Integrations Guide
+# Integrations guide
 
-## 1. Visual Studio Code
-Source: `integrations/vscode/`
-- Connects to `http://127.0.0.1:4242`.
-- Commands: `OJAS: Index Workspace`, `OJAS: Optimize Task Context`, `OJAS: Open Analytics Dashboard`.
-- Package VSIX: `cd integrations/vscode && npm install && npm run compile && npm run package`.
+Open OJAS-Layer and choose **Integrations**, or use **ojas setup**. The application detects supported clients, writes the user-scoped registration, and verifies the local stdio transport and tools. Use **Disconnect** for an entry created by this installation.
 
-## 2. Cursor
-Source: `integrations/cursor/mcp.json` and `integrations/cursor/.cursorrules`
-- Automatic: MCP tool discovery when `ojas mcp` is registered in `.cursor/mcp.json`.
-- Agent-invoked: Cursor calls `ojas_select_context`, `ojas_distill_log`, and `ojas_retrieve_symbol` per `.cursorrules`.
+| Client | Connection behavior |
+|---|---|
+| Visual Studio Code | OJAS writes the editor's user MCP configuration. Start or trust the server if requested. |
+| Cursor | OJAS writes the global Cursor MCP configuration. Review the entry in Tools & MCP. |
+| Google Antigravity | OJAS detects the current global config or an existing legacy config. Refresh the MCP Servers panel. |
+| OpenAI Codex | OJAS registers the server using the installed Codex CLI. Start a new session or reload the editor if needed. |
+| Claude Code | OJAS writes the user MCP entry. Use /mcp in Claude Code to check availability. |
+| Gemini CLI | OJAS writes the user settings MCP entry. Use /mcp in Gemini CLI to check availability. |
 
-## 3. Google Antigravity
-Source: `integrations/antigravity/mcp_config.json`
-- Register `ojas mcp` as an MCP server in Antigravity to expose repository indexing, context selection, log distillation, and on-demand symbol/log retrieval.
-
-## 4. Claude Code
-Source: `integrations/claude-code/settings.json`
-- Uses MCP (`ojas mcp`) for context selection and retrieval, plus `UserPromptSubmit` lifecycle hook for usage tracking.
-- Note: Claude Code hooks cannot arbitrarily rewrite every internal part of the final Anthropic API request; use the MCP tools or OJAS Local Gateway (`ANTHROPIC_BASE_URL` / OpenAI-compatible gateway) for full request optimization.
-
-## 5. DeepSeek, Gemini, OpenAI & Local Models
-Point any OpenAI-compatible client to `http://127.0.0.1:4242/v1/chat/completions` and pass `X-OJAS-Provider: openai|deepseek|gemini|ollama` (or auto-detect by model name).
+See [Installation](INSTALLATION.md) for gateway and provider setup. MCP tools are invoked by the client and require no model traffic redirection. A configured gateway only processes API requests deliberately sent to it. The examples under integrations/ are for maintainers and custom integration scenarios.

@@ -13,6 +13,7 @@ import (
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/distiller"
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/engine"
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/gateway"
+	"github.com/Raghava44u/OJAS-Token-Optimization/internal/onboard"
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/security"
 )
 
@@ -32,17 +33,20 @@ type AppServer struct {
 	Gateway *gateway.Gateway
 	WebFS   embed.FS
 
-	mu    sync.Mutex
-	repos map[string]RepoEntry
+	onboarding *onboard.Manager
+	mu         sync.Mutex
+	repos      map[string]RepoEntry
 }
 
 // New creates a configured AppServer.
 func New(eng *engine.Engine, gw *gateway.Gateway, webFS embed.FS) *AppServer {
+	manager, _ := onboard.New(eng.HomeDir)
 	return &AppServer{
-		Engine:  eng,
-		Gateway: gw,
-		WebFS:   webFS,
-		repos:   make(map[string]RepoEntry),
+		onboarding: manager,
+		Engine:     eng,
+		Gateway:    gw,
+		WebFS:      webFS,
+		repos:      make(map[string]RepoEntry),
 	}
 }
 
@@ -72,7 +76,15 @@ func (s *AppServer) Handler() http.Handler {
 	if err == nil {
 		mux.Handle("/", http.FileServer(http.FS(sub)))
 	}
-	return withCORS(mux)
+
+	dashboard := withCORS(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/integrations" {
+			s.handleIntegrations(w, r)
+			return
+		}
+		dashboard.ServeHTTP(w, r)
+	})
 }
 
 func (s *AppServer) handleHealth(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,83 @@
+name: Verify and build OJAS-Layer installers
+on:
+  push:
+    branches: [ojas-optimization]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installers:
+    strategy:
+      matrix:
+        include:
+          - {os: macos-14, target: darwin, arch: arm64}
+          - {os: ubuntu-latest, target: linux, arch: amd64}
+          - {os: windows-latest, target: windows, arch: amd64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test
+        run: go test ./...
+      - name: Build release binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          suffix=""
+          if [[ '${{ matrix.target }}' == 'windows' ]]; then suffix=".exe"; fi
+          go build -trimpath -o "dist/ojas-${{ matrix.target }}-${{ matrix.arch }}$suffix" ./cmd/ojas
+      - name: Package macOS
+        if: matrix.target == 'darwin'
+        run: bash packaging/macos/package.sh dist/ojas-darwin-arm64 dist/OJAS-Layer-macos-arm64.pkg 1.0.0
+      - name: Package and exercise Linux install and reinstall
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          bash packaging/linux/package.sh dist/ojas-linux-amd64 dist/OJAS-Layer-linux-amd64.deb 1.0.0 amd64
+          sudo apt-get install -y ./dist/OJAS-Layer-linux-amd64.deb
+          bash scripts/smoke-onboarding.sh /usr/bin/ojas
+          sudo dpkg -r ojas-layer
+          test ! -e /usr/bin/ojas
+          sudo apt-get install -y ./dist/OJAS-Layer-linux-amd64.deb
+          bash scripts/smoke-onboarding.sh /usr/bin/ojas
+      - name: Package Windows
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = Join-Path "${env:ProgramFiles(x86)}" "Inno Setup 6\ISCC.exe"
+          $binary = (Resolve-Path dist/ojas-windows-amd64.exe).Path
+          & $iscc /DVersion=1.0.0 "/DBinaryPath=$binary" packaging/windows/ojas.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise Windows install and reinstall
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $installer = (Resolve-Path dist/OJAS-Layer-*-setup.exe).Path
+          $location = Join-Path $env:RUNNER_TEMP "OJAS Clean Install"
+          $env:OJAS_DATA_DIR = Join-Path $env:RUNNER_TEMP "OJAS Smoke Data"
+          function Run-OJAS {
+            & (Join-Path $location ojas.exe) @args
+            if ($LASTEXITCODE -ne 0) { throw "OJAS smoke command failed" }
+          }
+          foreach ($attempt in 1,2) {
+            $install = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', ('/DIR="' + $location + '"') -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "Installation failed" }
+            Run-OJAS doctor
+            Run-OJAS start
+            Invoke-RestMethod http://127.0.0.1:4242/api/health
+            Run-OJAS restart
+            Run-OJAS stop
+            $uninstall = Start-Process (Join-Path $location unins000.exe) -ArgumentList '/VERYSILENT' -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0 -or (Test-Path (Join-Path $location ojas.exe))) { throw "Uninstall failed" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ojas-${{ matrix.target }}-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error

@@ -13,16 +13,16 @@ import (
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      any             `json:"id,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
 type rpcResponse struct {
-	JSONRPC string `json:"jsonrpc"`
-	ID      any    `json:"id,omitempty"`
-	Result  any    `json:"result,omitempty"`
-	Error   *rpcError `json:"error,omitempty"`
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
 }
 
 type rpcError struct {
@@ -54,8 +54,8 @@ func (s *Server) ServeStdio(in io.Reader, out io.Writer) error {
 			})
 			continue
 		}
-		if req.ID == nil {
-			// Notification (e.g. notifications/initialized) requires no response
+		if len(req.ID) == 0 || string(req.ID) == "null" {
+			// Notification (e.g. notifications/initialized, notifications/cancelled) requires no response
 			continue
 		}
 		resp := s.HandleRequest(req)
@@ -70,19 +70,37 @@ func (s *Server) ServeStdio(in io.Reader, out io.Writer) error {
 func (s *Server) HandleRequest(req rpcRequest) rpcResponse {
 	switch req.Method {
 	case "initialize":
+		protoVersion := "2024-11-05"
+		var initParams struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		if len(req.Params) > 0 && json.Unmarshal(req.Params, &initParams) == nil {
+			switch initParams.ProtocolVersion {
+			case "2024-11-05", "2025-03-26", "2025-06-18":
+				protoVersion = initParams.ProtocolVersion
+			}
+		}
 		return rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": "2024-11-05",
+				"protocolVersion": protoVersion,
 				"capabilities": map[string]any{
-					"tools": map[string]any{},
+					"tools": map[string]any{
+						"listChanged": false,
+					},
 				},
 				"serverInfo": map[string]any{
 					"name":    "ojas-layer",
 					"version": "1.0.0",
 				},
 			},
+		}
+	case "ping":
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  map[string]any{},
 		}
 	case "tools/list":
 		return rpcResponse{
@@ -103,7 +121,7 @@ func (s *Server) HandleRequest(req rpcRequest) rpcResponse {
 	}
 }
 
-func (s *Server) handleToolCall(id any, rawParams json.RawMessage) rpcResponse {
+func (s *Server) handleToolCall(id json.RawMessage, rawParams json.RawMessage) rpcResponse {
 	var params struct {
 		Name      string         `json:"name"`
 		Arguments map[string]any `json:"arguments"`
@@ -186,7 +204,7 @@ func (s *Server) handleToolCall(id any, rawParams json.RawMessage) rpcResponse {
 	}
 }
 
-func toolErr(id any, err error) rpcResponse {
+func toolErr(id json.RawMessage, err error) rpcResponse {
 	return rpcResponse{
 		JSONRPC: "2.0",
 		ID:      id,
