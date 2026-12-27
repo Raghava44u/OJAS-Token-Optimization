@@ -10,9 +10,10 @@ permissions:
 jobs:
   installers:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - {os: macos-14, target: darwin, arch: arm64}
+          - {os: macos-15, target: darwin, arch: arm64}
           - {os: ubuntu-latest, target: linux, arch: amd64}
           - {os: windows-latest, target: windows, arch: amd64}
     runs-on: ${{ matrix.os }}
@@ -33,7 +34,10 @@ jobs:
           go build -trimpath -o "dist/ojas-${{ matrix.target }}-${{ matrix.arch }}$suffix" ./cmd/ojas
       - name: Package macOS
         if: matrix.target == 'darwin'
-        run: bash packaging/macos/package.sh dist/ojas-darwin-arm64 dist/OJAS-Layer-macos-arm64.pkg 1.0.0
+        run: |
+          bash packaging/macos/package.sh dist/ojas-darwin-arm64 dist/OJAS-Layer-macos-arm64.pkg 1.0.0
+          pkgutil --expand-full dist/OJAS-Layer-macos-arm64.pkg "$RUNNER_TEMP/ojas-payload"
+          bash scripts/smoke-onboarding.sh "$RUNNER_TEMP/ojas-payload/Payload/usr/local/bin/ojas"
       - name: Package and exercise Linux install and reinstall
         if: matrix.target == 'linux'
         shell: bash
