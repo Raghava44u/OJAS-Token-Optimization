@@ -104,3 +104,37 @@ func TestSymbolMapImportClosureAndHonestDelta(t *testing.T) {
 			tinyRes.TokensSaved, tinyRes.RawDeltaTokens, tinyRes.IncreasedTokens)
 	}
 }
+
+func TestPersistentBaseDeltaManifest(t *testing.T) {
+	home := t.TempDir()
+	repo := t.TempDir()
+	fileA := filepath.Join(repo, "alpha.go")
+	fileB := filepath.Join(repo, "beta.go")
+	_ = os.WriteFile(fileA, []byte("package demo\nfunc AlphaOne() {}\n"), 0644)
+	_ = os.WriteFile(fileB, []byte("package demo\nfunc BetaOne() {}\n"), 0644)
+
+	eng, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res1, err := eng.Optimize(OptimizeRequest{RepoPath: repo, Query: "Explain AlphaOne", Model: "gpt-4o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res1.Manifest, "SYMBOL_MAP (all files):") || !strings.Contains(res1.Manifest, "BetaOne") {
+		t.Fatalf("expected full SYMBOL_MAP on turn 1, got:\n%s", res1.Manifest)
+	}
+
+	// Modify only alpha.go; beta.go stays untouched.
+	_ = os.WriteFile(fileA, []byte("package demo\nfunc AlphaOne() {}\nfunc AlphaTwo() {}\n"), 0644)
+	res2, err := eng.Optimize(OptimizeRequest{RepoPath: repo, Query: "Check AlphaTwo", Model: "gpt-4o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res2.Manifest, "DELTA[turn=2]") || !strings.Contains(res2.Manifest, "modified=[alpha.go]") {
+		t.Fatalf("expected DELTA[turn=2] with modified=[alpha.go], got:\n%s", res2.Manifest)
+	}
+	if !strings.Contains(res2.Manifest, "AlphaTwo") || strings.Contains(res2.Manifest, "BetaOne") {
+		t.Fatalf("expected SYMBOL_MAP_DELTA with only changed alpha.go symbols, got:\n%s", res2.Manifest)
+	}
+}

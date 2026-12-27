@@ -78,6 +78,12 @@ func (e *Engine) indexPathFor(repoPath string) string {
 	return filepath.Join(e.HomeDir, "indexes", safe+".json")
 }
 
+func (e *Engine) manifestPathFor(repoPath string) string {
+	abs, _ := filepath.Abs(repoPath)
+	safe := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(abs)
+	return filepath.Join(e.HomeDir, "manifests", safe+".json")
+}
+
 // IndexRepository runs initial or incremental AST indexing and persists the index locally.
 func (e *Engine) IndexRepository(repoPath string) (*astindex.RepoIndex, *astindex.IndexStats, error) {
 	idxPath := e.indexPathFor(repoPath)
@@ -169,11 +175,14 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 	}
 	methods = append(methods, "ast_stub_folder")
 
-	// 4. Base + Delta Manifest
-	m := manifest.BuildFromIndex(idx, nil, fmt.Sprintf("Task: %s (history turns=%d folded)", security.RedactSecrets(req.Query), len(req.History)), errRefs)
+	// 4. Base + Delta Manifest (persistent across turns)
+	manifestPath := e.manifestPathFor(req.RepoPath)
+	prevManifest, _ := manifest.Load(manifestPath)
+	m := manifest.BuildFromIndex(idx, prevManifest, fmt.Sprintf("Task: %s (history turns=%d folded)", security.RedactSecrets(req.Query), len(req.History)), errRefs)
 	if logPointer != "" {
 		m.AddPointer("log", logPointer+".log", req.RawLog)
 	}
+	_ = manifest.Save(manifestPath, m)
 	manifestStr := m.RenderCompact()
 	methods = append(methods, "base_delta_manifest")
 

@@ -139,7 +139,10 @@ func BuildFromIndex(idx *astindex.RepoIndex, prev *ContextManifest, deltaSummary
 	sort.Strings(modified)
 	sort.Strings(deleted)
 
-	nextTurn := len(prev.Deltas) + 1
+	nextTurn := 1
+	if len(prev.Deltas) > 0 {
+		nextTurn = prev.Deltas[len(prev.Deltas)-1].Turn + 1
+	}
 	deltas := append([]DeltaEntry(nil), prev.Deltas...)
 	deltas = append(deltas, DeltaEntry{
 		Turn:          nextTurn,
@@ -155,7 +158,16 @@ func BuildFromIndex(idx *astindex.RepoIndex, prev *ContextManifest, deltaSummary
 	}
 
 	return &ContextManifest{
-		Base:     prev.Base,
+		Base: BaseManifest{
+			Version:      prev.Base.Version,
+			RepoPath:     prev.Base.RepoPath,
+			Languages:    idx.Languages,
+			TotalFiles:   len(idx.Files),
+			KeyContracts: contracts,
+			SymbolMap:    symbolMap,
+			FileHashes:   hashes,
+			CreatedAt:    prev.Base.CreatedAt,
+		},
 		Deltas:   deltas,
 		Pointers: prev.Pointers,
 		Stale:    modified,
@@ -183,9 +195,31 @@ func (m *ContextManifest) RenderCompact() string {
 		m.Base.Languages, strings.Join(m.Base.KeyContracts, ", ")))
 
 	if len(m.Base.SymbolMap) > 0 {
-		b.WriteString("SYMBOL_MAP (all files):\n")
-		for _, line := range m.Base.SymbolMap {
-			b.WriteString("  " + line + "\n")
+		// On Turn 2+ (when deltas track modifications), emit only changed files'
+		// symbol lines instead of re-sending the entire repository map.
+		if len(m.Deltas) > 1 {
+			latest := m.Deltas[len(m.Deltas)-1]
+			if len(latest.ModifiedFiles) > 0 {
+				modSet := make(map[string]bool, len(latest.ModifiedFiles))
+				for _, f := range latest.ModifiedFiles {
+					modSet[f] = true
+				}
+				b.WriteString("SYMBOL_MAP_DELTA (changed files only):\n")
+				for _, line := range m.Base.SymbolMap {
+					key := line
+					if idx := strings.Index(line, ": "); idx >= 0 {
+						key = line[:idx]
+					}
+					if modSet[key] {
+						b.WriteString("  " + line + "\n")
+					}
+				}
+			}
+		} else {
+			b.WriteString("SYMBOL_MAP (all files):\n")
+			for _, line := range m.Base.SymbolMap {
+				b.WriteString("  " + line + "\n")
+			}
 		}
 	}
 
@@ -211,12 +245,25 @@ func (m *ContextManifest) RenderCompact() string {
 	return b.String()
 }
 
+// Load reads a previously persisted ContextManifest from disk.
+func Load(path string) (*ContextManifest, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var m ContextManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
 // Save writes the manifest to disk.
 func Save(path string, m *ContextManifest) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(m, "", "2")
+	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -67,11 +67,17 @@ func TestCompactModelIndependentContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := Server{Engine: eng}
 	var contexts []string
 	for _, detailed := range []bool{false, true} {
+		// Use a fresh engine dir per arm so both calls evaluate Turn 1 identically
+		// when comparing compact vs detailed transport encoding.
+		armEng, err := engine.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		armSrv := Server{Engine: armEng}
 		params, _ := json.Marshal(map[string]any{"name": "ojas_select_context", "arguments": map[string]any{"repo_path": repo, "query": "explain UniqueCalculate", "include_details": detailed}})
-		result := s.handleToolCall(json.RawMessage("1"), params)
+		result := armSrv.handleToolCall(json.RawMessage("1"), params)
 		text := result.Result.(map[string]any)["content"].([]map[string]any)[0]["text"].(string)
 		var res engine.OptimizeResult
 		if err := json.Unmarshal([]byte(text), &res); err != nil {
@@ -81,12 +87,13 @@ func TestCompactModelIndependentContext(t *testing.T) {
 		if res.Tokenizer != "heuristic" || strings.Count(res.OptimizedContext, "explain UniqueCalculate") != 1 || !strings.Contains(res.OptimizedContext, "32421") || (strings.Count(text, "32421") > 1) != detailed {
 			t.Fatal(text)
 		}
+		recs, err := armEng.Analytics.List()
+		if err != nil || len(recs) != 1 || recs[0].Model != "" || recs[0].Provider != "" || recs[0].HasInput {
+			t.Fatal(recs, err)
+		}
 	}
 	if contexts[0] != contexts[1] {
 		t.Fatal("compact mode lost context")
 	}
-	recs, err := eng.Analytics.List()
-	if err != nil || len(recs) != 2 || recs[0].Model != "" || recs[0].Provider != "" || recs[0].HasInput {
-		t.Fatal(recs, err)
-	}
+	_ = eng
 }

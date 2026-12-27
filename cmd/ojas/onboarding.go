@@ -76,7 +76,11 @@ func onboarding(command string, args []string, manager *onboard.Manager) (bool, 
 		if err := change(ctx, manager, ids, "disconnect"); err != nil {
 			return true, err
 		}
-		fmt.Println("Managed registrations removed. Package uninstallers remove the application binaries. Local indexes and analytics remain available for reinstall.")
+		if home, err := os.UserHomeDir(); err == nil {
+			onboard.RemoveUserHooks(home)
+			onboard.RemoveDefaultRules(home)
+		}
+		fmt.Println("Managed registrations, user hooks, and default rules removed. Package uninstallers remove the application binaries. Local indexes and analytics remain available for reinstall.")
 		return true, nil
 	default:
 		return false, nil
@@ -85,16 +89,45 @@ func onboarding(command string, args []string, manager *onboard.Manager) (bool, 
 
 func setup(ctx context.Context, args []string, manager *onboard.Manager) error {
 	autoConfirm := false
+	installHooks := true
+	installRules := true
 	var explicit []string
 	for _, a := range args {
-		if a == "--yes" || a == "-y" {
+		switch a {
+		case "--yes", "-y":
 			autoConfirm = true
-		} else {
+		case "--no-hooks":
+			installHooks = false
+		case "--no-rules":
+			installRules = false
+		default:
 			explicit = append(explicit, a)
 		}
 	}
+	connectAndEnhance := func(ids []string) error {
+		err := change(ctx, manager, ids, "connect")
+		if home, hErr := os.UserHomeDir(); hErr == nil && len(ids) > 0 {
+			if installHooks {
+				if hooked, _ := onboard.InstallUserHooks(home, manager.Executable, ids); len(hooked) > 0 {
+					fmt.Println("Auto-installed hooks:")
+					for _, h := range hooked {
+						fmt.Println("  " + h)
+					}
+				}
+			}
+			if installRules {
+				if rules, _ := onboard.InstallDefaultRules(home, ids); len(rules) > 0 {
+					fmt.Println("Installed default agent rules:")
+					for _, r := range rules {
+						fmt.Println("  " + r)
+					}
+				}
+			}
+		}
+		return err
+	}
 	if len(explicit) > 0 {
-		return change(ctx, manager, explicit, "connect")
+		return connectAndEnhance(explicit)
 	}
 	var detected []string
 	fmt.Println("Detected MCP-compatible applications:")
@@ -111,7 +144,7 @@ func setup(ctx context.Context, args []string, manager *onboard.Manager) error {
 		return nil
 	}
 	if autoConfirm {
-		return change(ctx, manager, detected, "connect")
+		return connectAndEnhance(detected)
 	}
 	fmt.Printf("\nConnect all detected [%s]?\n", strings.Join(detected, " "))
 	fmt.Print("Press Enter or type 'y' to confirm, enter client IDs (e.g. vscode cursor), or 'n' to skip: ")
@@ -120,12 +153,12 @@ func setup(ctx context.Context, args []string, manager *onboard.Manager) error {
 	lower := strings.ToLower(choice)
 	switch lower {
 	case "", "y", "yes", "all":
-		return change(ctx, manager, detected, "connect")
+		return connectAndEnhance(detected)
 	case "n", "no", "q", "quit", "skip":
 		fmt.Println("Setup skipped. No client configurations were modified.")
 		return nil
 	default:
-		return change(ctx, manager, strings.Fields(choice), "connect")
+		return connectAndEnhance(strings.Fields(choice))
 	}
 }
 func change(ctx context.Context, manager *onboard.Manager, ids []string, action string) error {
