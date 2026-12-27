@@ -1,0 +1,4 @@
+# OJAS-Layer Context Rules for Cursor
+1. Before reading large files or full logs, invoke the `ojas_select_context` MCP tool with the user's task and `repo_path`.
+2. For noisy terminal or test outputs, call `ojas_distill_log` first.
+3. If an omitted function body is needed, call `ojas_retrieve_symbol` with the exact `file` and `symbol` pointer.

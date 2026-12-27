@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OJAS-Layer — Make Every Token Count</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">OJAS</div>
+      <div>
+        <h1>OJAS-Layer</h1>
+        <p>Make Every Token Count.</p>
+      </div>
+    </div>
+    <nav id="nav">
+      <button data-view="overview" class="active">1. Overview</button>
+      <button data-view="repos">2. Repository Management</button>
+      <button data-view="indexing">3. AST Indexing Status</button>
+      <button data-view="integrations">4. Integrations</button>
+      <button data-view="providers">5. AI Providers</button>
+      <button data-view="tokens">6. Token Analytics</button>
+      <button data-view="costs">7. Cost Analytics</button>
+      <button data-view="history">8. Request History</button>
+      <button data-view="breakdown">9. Optimization Breakdown</button>
+      <button data-view="settings">10. Settings</button>
+      <button data-view="security">11. Security &amp; Privacy</button>
+      <button data-view="logs">12. Logs &amp; Diagnostics</button>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="badge">Local-First</span>
+      <a href="/api/export/csv" class="btn-small">Export CSV</a>
+      <button onclick="window.print()" class="btn-small">Print / PDF</button>
+    </div>
+  </aside>
+
+  <main class="content">
+    <header class="topbar">
+      <h2 id="view-title">Overview</h2>
+      <div id="status-pill" class="pill">Connected: 127.0.0.1:4242</div>
+    </header>
+    <section id="view-container"></section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

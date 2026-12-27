@@ -1,0 +1,278 @@
+package mcp
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/Raghava44u/OJAS-Token-Optimization/internal/distiller"
+	"github.com/Raghava44u/OJAS-Token-Optimization/internal/engine"
+)
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      any             `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcResponse struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      any    `json:"id,omitempty"`
+	Result  any    `json:"result,omitempty"`
+	Error   *rpcError `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// Server implements Model Context Protocol (MCP) over stdio for Cursor, Antigravity, and Claude Code.
+type Server struct {
+	Engine *engine.Engine
+}
+
+// ServeStdio reads JSON-RPC 2.0 requests from in and writes responses to out.
+func (s *Server) ServeStdio(in io.Reader, out io.Writer) error {
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
+	enc := json.NewEncoder(out)
+
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var req rpcRequest
+		if err := json.Unmarshal(line, &req); err != nil {
+			_ = enc.Encode(rpcResponse{
+				JSONRPC: "2.0",
+				Error:   &rpcError{Code: -32700, Message: "parse error"},
+			})
+			continue
+		}
+		if req.ID == nil {
+			// Notification (e.g. notifications/initialized) requires no response
+			continue
+		}
+		resp := s.HandleRequest(req)
+		if err := enc.Encode(resp); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+// HandleRequest processes a single MCP JSON-RPC request.
+func (s *Server) HandleRequest(req rpcRequest) rpcResponse {
+	switch req.Method {
+	case "initialize":
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"protocolVersion": "2024-11-05",
+				"capabilities": map[string]any{
+					"tools": map[string]any{},
+				},
+				"serverInfo": map[string]any{
+					"name":    "ojas-layer",
+					"version": "1.0.0",
+				},
+			},
+		}
+	case "tools/list":
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"tools": toolDefinitions(),
+			},
+		}
+	case "tools/call":
+		return s.handleToolCall(req.ID, req.Params)
+	default:
+		return rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Error:   &rpcError{Code: -32601, Message: "method not found: " + req.Method},
+		}
+	}
+}
+
+func (s *Server) handleToolCall(id any, rawParams json.RawMessage) rpcResponse {
+	var params struct {
+		Name      string         `json:"name"`
+		Arguments map[string]any `json:"arguments"`
+	}
+	if err := json.Unmarshal(rawParams, &params); err != nil {
+		return rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: -32602, Message: "invalid params"}}
+	}
+
+	var resultText string
+	switch params.Name {
+	case "ojas_index_repo":
+		repoPath, _ := params.Arguments["repo_path"].(string)
+		idx, stats, err := s.Engine.IndexRepository(repoPath)
+		if err != nil {
+			return toolErr(id, err)
+		}
+		b, _ := json.MarshalIndent(map[string]any{"stats": stats, "languages": idx.Languages, "git_head": idx.GitHead}, "", "2")
+		resultText = string(b)
+
+	case "ojas_select_context":
+		repoPath, _ := params.Arguments["repo_path"].(string)
+		query, _ := params.Arguments["query"].(string)
+		rawLog, _ := params.Arguments["raw_log"].(string)
+		res, err := s.Engine.Optimize(engine.OptimizeRequest{
+			RepoPath:    repoPath,
+			Query:       query,
+			RawLog:      rawLog,
+			Environment: "mcp",
+		})
+		if err != nil {
+			return toolErr(id, err)
+		}
+		b, _ := json.MarshalIndent(res, "", "2")
+		resultText = string(b)
+
+	case "ojas_distill_log":
+		rawLog, _ := params.Arguments["raw_log"].(string)
+		dr := distiller.Distill(rawLog)
+		b, _ := json.MarshalIndent(dr, "", "2")
+		resultText = string(b)
+
+	case "ojas_retrieve_symbol":
+		repoPath, _ := params.Arguments["repo_path"].(string)
+		file, _ := params.Arguments["file"].(string)
+		symbol, _ := params.Arguments["symbol"].(string)
+		src, err := s.Engine.RetrieveSymbol(repoPath, file, symbol)
+		if err != nil {
+			return toolErr(id, err)
+		}
+		resultText = src
+
+	case "ojas_retrieve_log":
+		logID, _ := params.Arguments["log_id"].(string)
+		raw, err := s.Engine.RetrieveLog(logID)
+		if err != nil {
+			return toolErr(id, err)
+		}
+		resultText = raw
+
+	case "ojas_get_analytics":
+		sum, err := s.Engine.Analytics.Summarize()
+		if err != nil {
+			return toolErr(id, err)
+		}
+		b, _ := json.MarshalIndent(sum, "", "2")
+		resultText = string(b)
+
+	default:
+		return rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: -32601, Message: "unknown tool: " + params.Name}}
+	}
+
+	return rpcResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Result: map[string]any{
+			"content": []map[string]any{
+				{"type": "text", "text": resultText},
+			},
+		},
+	}
+}
+
+func toolErr(id any, err error) rpcResponse {
+	return rpcResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Result: map[string]any{
+			"isError": true,
+			"content": []map[string]any{
+				{"type": "text", "text": fmt.Sprintf("error: %v", err)},
+			},
+		},
+	}
+}
+
+func toolDefinitions() []map[string]any {
+	return []map[string]any{
+		{
+			"name":        "ojas_index_repo",
+			"description": "Index or incrementally update a local repository AST and dependency graph.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"repo_path": map[string]any{"type": "string", "description": "Absolute path to the repository"},
+				},
+				"required": []string{"repo_path"},
+			},
+		},
+		{
+			"name":        "ojas_select_context",
+			"description": "Select and fold relevant AST context, distill logs, and return Base+Delta manifest with token savings.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"repo_path": map[string]any{"type": "string"},
+					"query":     map[string]any{"type": "string"},
+					"raw_log":   map[string]any{"type": "string"},
+				},
+				"required": []string{"repo_path", "query"},
+			},
+		},
+		{
+			"name":        "ojas_distill_log",
+			"description": "Clean noisy terminal/test logs while preserving errors, warnings, and app file:line refs.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"raw_log": map[string]any{"type": "string"},
+				},
+				"required": []string{"raw_log"},
+			},
+		},
+		{
+			"name":        "ojas_retrieve_symbol",
+			"description": "Retrieve the full original implementation of an omitted/stubbed symbol on demand.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"repo_path": map[string]any{"type": "string"},
+					"file":      map[string]any{"type": "string"},
+					"symbol":    map[string]any{"type": "string"},
+				},
+				"required": []string{"repo_path", "file", "symbol"},
+			},
+		},
+		{
+			"name":        "ojas_retrieve_log",
+			"description": "Retrieve the original raw log artifact by pointer ID.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"log_id": map[string]any{"type": "string"},
+				},
+				"required": []string{"log_id"},
+			},
+		},
+		{
+			"name":        "ojas_get_analytics",
+			"description": "Return token consumption, savings, and cost analytics summary.",
+			"inputSchema": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+	}
+}
+
+// RunStdio is a convenience entrypoint for the `ojas mcp` command.
+func RunStdio(eng *engine.Engine) error {
+	s := &Server{Engine: eng}
+	return s.ServeStdio(os.Stdin, os.Stdout)
+}

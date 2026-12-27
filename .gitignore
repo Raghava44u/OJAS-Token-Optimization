@@ -1,0 +1,7 @@
+.env
+*.exe
+dist/
+node_modules/
+integrations/vscode/out/
+*.vsix
+.DS_Store

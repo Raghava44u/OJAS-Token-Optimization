@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ojas-layer": {
+      "command": "ojas",
+      "args": ["mcp"],
+      "env": {}
+    }
+  }
+}

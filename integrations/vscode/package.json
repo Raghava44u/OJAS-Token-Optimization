@@ -1,0 +1,37 @@
+{
+  "name": "ojas-layer-vscode",
+  "displayName": "OJAS-Layer — Make Every Token Count",
+  "description": "Connect VS Code workspaces to the local OJAS-Layer context optimization engine.",
+  "version": "1.0.0",
+  "publisher": "ojas-layer",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other", "Programming Languages"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "ojas.indexWorkspace", "title": "OJAS: Index Workspace" },
+      { "command": "ojas.optimizeContext", "title": "OJAS: Optimize Task Context" },
+      { "command": "ojas.openDashboard", "title": "OJAS: Open Analytics Dashboard" }
+    ],
+    "configuration": {
+      "title": "OJAS-Layer",
+      "properties": {
+        "ojas.serviceUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:4242",
+          "description": "Local OJAS-Layer daemon URL"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "package": "npx @vscode/vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}
