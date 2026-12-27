@@ -25,15 +25,16 @@ type Coverage struct {
 }
 
 type graph struct {
-	modules  map[string]bool
-	imports  map[string][]string
-	incoming map[string]int
+	modules     map[string]bool
+	imports     map[string][]string
+	importFiles map[string][]string
+	incoming    map[string]int
 }
 
 // Resolve module-local Go imports and relative paths. External libraries do not
 // count as omissions. Count each importing package only once per target.
 func dependencies(idx *astindex.RepoIndex) graph {
-	g := graph{map[string]bool{}, map[string][]string{}, map[string]int{}}
+	g := graph{map[string]bool{}, map[string][]string{}, map[string][]string{}, map[string]int{}}
 	for f := range idx.Files {
 		if !testPath.MatchString(f) {
 			g.modules[path.Dir(f)] = true
@@ -60,9 +61,27 @@ func dependencies(idx *astindex.RepoIndex) graph {
 			case prefix != "" && strings.HasPrefix(imp, prefix+"/"):
 				to = strings.TrimPrefix(imp, prefix+"/")
 			case strings.HasPrefix(imp, "."):
-				to = path.Join(from, imp)
-				if !g.modules[to] {
-					to = path.Dir(to)
+				cand := path.Clean(path.Join(from, imp))
+				if _, exact := idx.Files[cand]; exact {
+					g.importFiles[f] = append(g.importFiles[f], cand)
+					to = path.Dir(cand)
+				} else if g.modules[cand] {
+					to = cand
+				} else {
+					// Try common JS/TS/Python extensions when omitted
+					matchedFile := ""
+					for _, ext := range []string{".js", ".ts", ".jsx", ".tsx", ".mjs", ".py"} {
+						if _, ok := idx.Files[cand+ext]; ok {
+							matchedFile = cand + ext
+							break
+						}
+					}
+					if matchedFile != "" {
+						g.importFiles[f] = append(g.importFiles[f], matchedFile)
+						to = path.Dir(matchedFile)
+					} else {
+						to = path.Dir(cand)
+					}
 				}
 			default:
 				continue

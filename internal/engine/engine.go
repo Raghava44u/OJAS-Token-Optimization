@@ -43,6 +43,8 @@ type OptimizeResult struct {
 	BaselineTokens   int                  `json:"baseline_tokens"`
 	OptimizedTokens  int                  `json:"optimized_tokens"`
 	TokensSaved      int                  `json:"tokens_saved"`
+	RawDeltaTokens   int                  `json:"raw_delta_tokens"`
+	IncreasedTokens  bool                 `json:"increased_tokens,omitempty"`
 	ReductionPercent float64              `json:"reduction_percent"`
 	OverheadMs       float64              `json:"overhead_ms"`
 	AppliedMethods   []string             `json:"applied_methods"`
@@ -190,7 +192,8 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 	optimizedCtx := optBuilder.String()
 	coverage := selector.Measure(idx, req.Query, included)
 	baseTok, optTok, counter := analytics.EstimatePair(req.Model, baselineRaw.String(), optimizedCtx)
-	saved := max(0, baseTok-optTok)
+	rawDelta := baseTok - optTok
+	saved := max(0, rawDelta)
 	pct := 0.0
 	if baseTok > 0 {
 		pct = float64(int((float64(saved)/float64(baseTok))*10000)) / 100.0
@@ -222,6 +225,8 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 		BaselineTokens:   baseTok,
 		OptimizedTokens:  optTok,
 		TokensSaved:      saved,
+		RawDeltaTokens:   rawDelta,
+		IncreasedTokens:  rawDelta < 0,
 		ReductionPercent: pct,
 		OverheadMs:       overheadMs,
 		AppliedMethods:   methods,

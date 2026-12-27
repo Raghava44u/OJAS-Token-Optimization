@@ -26,3 +26,15 @@ func TestDistillRemovesNoiseAndKeepsErrors(t *testing.T) {
 		t.Fatalf("essential error signal lost: %s", res.Distilled)
 	}
 }
+
+func TestCompactRepeatsCommonLogLevels(t *testing.T) {
+	raw := strings.Repeat("INFO polling queue empty\n", 40) + "FAIL checkout.go:73 timeout\n"
+	out := CompactRepeats(raw)
+	if !strings.Contains(out, "preceding line occurred 40 times total") || !strings.Contains(out, "FAIL checkout.go:73 timeout") {
+		t.Fatalf("expected repeat compaction on INFO lines, got: %s", out)
+	}
+	src := strings.Repeat("const x = 1;\n", 40)
+	if CompactRepeats(src) != src {
+		t.Fatalf("CompactRepeats must not alter source code")
+	}
+}

@@ -5,6 +5,21 @@ import (
 	"strings"
 )
 
+var repeatableLogPrefixes = []string{
+	"[debug] ", "[trace] ", "[telemetry] ",
+	"[info] ", "[warn] ", "[warning] ", "[log] ",
+	"DEBUG ", "TRACE ", "INFO ", "WARN ", "WARNING ",
+}
+
+func isRepeatableLogLine(line string) bool {
+	for _, p := range repeatableLogPrefixes {
+		if strings.HasPrefix(line, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // CompactRepeats is the conservative automatic path. Unlike explicit log
 // distillation it keeps every distinct line, ordering and repeat counts.
 func CompactRepeats(s string) string {
@@ -21,7 +36,7 @@ func CompactRepeats(s string) string {
 		rest = tail
 		line += "\n"
 		out.WriteString(line)
-		if !strings.HasPrefix(line, "[debug] ") && !strings.HasPrefix(line, "[trace] ") && !strings.HasPrefix(line, "[telemetry] ") {
+		if !isRepeatableLogLine(line) {
 			continue
 		}
 		count := 1

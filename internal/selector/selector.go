@@ -36,10 +36,7 @@ func SelectRelevant(idx *astindex.RepoIndex, req SelectionRequest) []FileScore {
 	}
 	maxFiles := req.MaxFiles
 	arch := architectureIntent.MatchString(req.Query)
-	var g graph
-	if arch {
-		g = dependencies(idx)
-	}
+	g := dependencies(idx)
 	if maxFiles <= 0 {
 		maxFiles = min(16, 3+len(idx.Files)/10)
 		if arch {
@@ -179,6 +176,33 @@ func SelectRelevant(idx *astindex.RepoIndex, req SelectionRequest) []FileScore {
 	if len(scores) > maxFiles {
 		scores = scores[:maxFiles]
 	}
+
+	// Pull in direct 1-hop local imported files as skeleton stubs when no hard
+	// MaxFiles cap is imposed, preventing missing_dependencies like validators.js.
+	if req.MaxFiles <= 0 {
+		selectedSet := make(map[string]bool, len(scores))
+		for _, sc := range scores {
+			selectedSet[sc.Path] = true
+		}
+		var extras []FileScore
+		for _, sc := range scores {
+			for _, depFile := range g.importFiles[sc.Path] {
+				if selectedSet[depFile] {
+					continue
+				}
+				if _, ok := idx.Files[depFile]; ok {
+					selectedSet[depFile] = true
+					extras = append(extras, FileScore{
+						Path:    depFile,
+						Score:   1,
+						Reasons: []string{"1hop_import_dep:" + sc.Path},
+					})
+				}
+			}
+		}
+		scores = append(scores, extras...)
+	}
+
 	return scores
 }
 

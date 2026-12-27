@@ -24,14 +24,15 @@ type Pointer struct {
 
 // BaseManifest stores stable repository architecture and contracts.
 type BaseManifest struct {
-	Version      int            `json:"version"`
-	RepoPath     string         `json:"repo_path"`
-	Languages    map[string]int `json:"languages"`
-	TotalFiles   int            `json:"total_files"`
-	KeyContracts []string       `json:"key_contracts"`
-	Decisions    []string       `json:"decisions,omitempty"`
+	Version      int               `json:"version"`
+	RepoPath     string            `json:"repo_path"`
+	Languages    map[string]int    `json:"languages"`
+	TotalFiles   int               `json:"total_files"`
+	KeyContracts []string          `json:"key_contracts"`
+	SymbolMap    []string          `json:"symbol_map,omitempty"`
+	Decisions    []string          `json:"decisions,omitempty"`
 	FileHashes   map[string]string `json:"file_hashes"`
-	CreatedAt    time.Time      `json:"created_at"`
+	CreatedAt    time.Time         `json:"created_at"`
 }
 
 // DeltaEntry records incremental changes since the BaseManifest.
@@ -56,8 +57,10 @@ type ContextManifest struct {
 func BuildFromIndex(idx *astindex.RepoIndex, prev *ContextManifest, deltaSummary string, errors []string) *ContextManifest {
 	hashes := make(map[string]string, len(idx.Files))
 	var contracts []string
+	var relPaths []string
 	for rel, fi := range idx.Files {
 		hashes[rel] = fi.SHA256
+		relPaths = append(relPaths, rel)
 		for _, sym := range fi.Symbols {
 			if sym.Exported && (sym.Kind == astindex.KindInterface || sym.Kind == astindex.KindStruct || sym.Kind == astindex.KindType) {
 				contracts = append(contracts, fmt.Sprintf("%s:%s", rel, sym.Name))
@@ -69,6 +72,36 @@ func BuildFromIndex(idx *astindex.RepoIndex, prev *ContextManifest, deltaSummary
 		contracts = contracts[:25]
 	}
 
+	// Build a compact per-file symbol map covering EVERY indexed file and its
+	// important symbols (functions/classes/interfaces/types) without full bodies.
+	sort.Strings(relPaths)
+	symbolMap := make([]string, 0, len(relPaths))
+	for _, rel := range relPaths {
+		fi := idx.Files[rel]
+		if fi == nil {
+			continue
+		}
+		var names []string
+		for _, sym := range fi.Symbols {
+			if sym.Exported || sym.Kind == astindex.KindClass || sym.Kind == astindex.KindInterface || sym.Kind == astindex.KindStruct || sym.Kind == astindex.KindType {
+				names = append(names, sym.Name)
+			}
+		}
+		if len(names) == 0 {
+			for _, sym := range fi.Symbols {
+				names = append(names, sym.Name)
+			}
+		}
+		if len(names) > 10 {
+			names = append(names[:10], fmt.Sprintf("+%d", len(names)-10))
+		}
+		if len(names) > 0 {
+			symbolMap = append(symbolMap, fmt.Sprintf("%s: %s", rel, strings.Join(names, ", ")))
+		} else {
+			symbolMap = append(symbolMap, rel)
+		}
+	}
+
 	if prev == nil || prev.Base.RepoPath != idx.RepoPath {
 		return &ContextManifest{
 			Base: BaseManifest{
@@ -77,6 +110,7 @@ func BuildFromIndex(idx *astindex.RepoIndex, prev *ContextManifest, deltaSummary
 				Languages:    idx.Languages,
 				TotalFiles:   len(idx.Files),
 				KeyContracts: contracts,
+				SymbolMap:    symbolMap,
 				FileHashes:   hashes,
 				CreatedAt:    time.Now().UTC(),
 			},
@@ -147,6 +181,13 @@ func (m *ContextManifest) RenderCompact() string {
 	b.WriteString(fmt.Sprintf("BASE_MANIFEST[v%d|files=%d]: repo=%s; langs=%v; contracts=[%s]\n",
 		m.Base.Version, m.Base.TotalFiles, filepath.Base(m.Base.RepoPath),
 		m.Base.Languages, strings.Join(m.Base.KeyContracts, ", ")))
+
+	if len(m.Base.SymbolMap) > 0 {
+		b.WriteString("SYMBOL_MAP (all files):\n")
+		for _, line := range m.Base.SymbolMap {
+			b.WriteString("  " + line + "\n")
+		}
+	}
 
 	if len(m.Deltas) > 0 {
 		latest := m.Deltas[len(m.Deltas)-1]

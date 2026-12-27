@@ -51,3 +51,56 @@ func TestEngineOptimizeAndRetrieve(t *testing.T) {
 		t.Fatalf("on-demand symbol retrieval failed: %v %q", err, src)
 	}
 }
+
+func TestSymbolMapImportClosureAndHonestDelta(t *testing.T) {
+	home := t.TempDir()
+	repo := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(repo, "src", "utils"), 0755)
+	_ = os.MkdirAll(filepath.Join(repo, "src", "services"), 0755)
+	_ = os.WriteFile(filepath.Join(repo, "src", "utils", "validators.js"), []byte(
+		"export function validateTask(t) { return Boolean(t.title); }\n"+
+			"export function helperUnused() { return 42; }\n",
+	), 0644)
+	_ = os.WriteFile(filepath.Join(repo, "src", "services", "taskService.js"), []byte(
+		"import { validateTask } from '../utils/validators.js';\n"+
+			"export class TaskService {\n  create(t) { return validateTask(t); }\n}\n",
+	), 0644)
+	_ = os.WriteFile(filepath.Join(repo, "src", "services", "unrelated.js"), []byte(
+		"export function billingSummary() { return 0; }\n",
+	), 0644)
+
+	eng, err := New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := eng.Optimize(OptimizeRequest{
+		RepoPath: repo,
+		Query:    "Update TaskService create method",
+		Model:    "gpt-4o",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every indexed file must appear in the compact SYMBOL_MAP even if not selected verbatim.
+	for _, want := range []string{"src/utils/validators.js", "src/services/taskService.js", "src/services/unrelated.js", "billingSummary"} {
+		if !strings.Contains(res.Manifest, want) {
+			t.Errorf("SYMBOL_MAP missing %q:\n%s", want, res.Manifest)
+		}
+	}
+	// Direct 1-hop import (validators.js) must be pulled in automatically so no missing deps.
+	if len(res.Coverage.MissingDependencies) != 0 {
+		t.Errorf("expected no missing dependencies, got %v", res.Coverage.MissingDependencies)
+	}
+
+	// Tiny 1-file repo must honestly report negative RawDeltaTokens & IncreasedTokens=true.
+	tiny := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tiny, "calc.go"), []byte("package calc\nfunc Add(a, b int) int { return a + b }\n"), 0644)
+	tinyRes, err := eng.Optimize(OptimizeRequest{RepoPath: tiny, Query: "Fix Add", Model: "gpt-4o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tinyRes.RawDeltaTokens >= 0 || !tinyRes.IncreasedTokens || tinyRes.TokensSaved != 0 {
+		t.Errorf("expected honest negative delta, got saved=%d raw_delta=%d increased=%v",
+			tinyRes.TokensSaved, tinyRes.RawDeltaTokens, tinyRes.IncreasedTokens)
+	}
+}

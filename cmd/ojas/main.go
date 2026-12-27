@@ -111,6 +111,8 @@ func main() {
 		query := fs.String("query", "", "Task query")
 		logFile := fs.String("log", "", "Optional raw log file path")
 		model := fs.String("model", "", "Optional local token estimation hint")
+		includeDetails := fs.Bool("include-details", false, "Repeat embedded manifest, log, and folded file content as separate JSON fields")
+		format := fs.String("format", "json", "Output format: json (compact by default) or text (raw optimized context only)")
 		_ = fs.Parse(os.Args[2:])
 		var rawLog string
 		if *logFile != "" {
@@ -129,6 +131,17 @@ func main() {
 		})
 		if err != nil {
 			log.Fatalf("optimize error: %v", err)
+		}
+		if *format == "text" {
+			fmt.Print(res.OptimizedContext)
+			return
+		}
+		if !*includeDetails {
+			res.Manifest = ""
+			res.DistilledLog = ""
+			for _, f := range res.FoldedFiles {
+				f.Content = ""
+			}
 		}
 		out, _ := json.MarshalIndent(res, "", "  ")
 		fmt.Println(string(out))
