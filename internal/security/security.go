@@ -69,12 +69,17 @@ func isWithinRoot(root, target string) bool {
 	return !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ".."
 }
 
+var sanitizeNameRe = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+
 var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`sk-ant-[A-Za-z0-9\-_]{12,}`),
 	regexp.MustCompile(`sk-proj-[A-Za-z0-9\-_]{12,}`),
 	regexp.MustCompile(`sk-[A-Za-z0-9\-_]{20,}`),
 	regexp.MustCompile(`AIza[0-9A-Za-z\-_]{20,}`),
 	regexp.MustCompile(`ghp_[0-9A-Za-z]{20,}`),
+	regexp.MustCompile(`github_pat_[0-9A-Za-z_]{20,}`),
+	regexp.MustCompile(`xox[baprs]-[0-9A-Za-z\-]{10,}`),
+	regexp.MustCompile(`xai-[0-9A-Za-z\-_]{16,}`),
 	regexp.MustCompile(`AKIA[0-9A-Z]{16}`),
 	regexp.MustCompile(`(?i)(authorization:\s*bearer\s+)[A-Za-z0-9\.\-_]+`),
 	regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`),
@@ -83,8 +88,8 @@ var secretPatterns = []*regexp.Regexp{
 // RedactSecrets masks API keys, tokens, and private keys before logging or transmission.
 func RedactSecrets(input string) string {
 	out := input
-	for i, re := range secretPatterns {
-		if i == 6 {
+	for _, re := range secretPatterns {
+		if strings.Contains(re.String(), "authorization:") {
 			out = re.ReplaceAllString(out, "${1}[REDACTED_TOKEN]")
 		} else {
 			out = re.ReplaceAllString(out, "[REDACTED_SECRET]")
@@ -178,5 +183,5 @@ func loadLocalLockedSecret(service, account string) (string, error) {
 }
 
 func sanitizeName(s string) string {
-	return regexp.MustCompile(`[^A-Za-z0-9._-]`).ReplaceAllString(s, "_")
+	return sanitizeNameRe.ReplaceAllString(s, "_")
 }

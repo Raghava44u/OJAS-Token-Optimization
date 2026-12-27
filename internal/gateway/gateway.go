@@ -67,9 +67,9 @@ func (g *Gateway) HandleOpenAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rawBody, err := io.ReadAll(r.Body)
+	rawBody, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 20<<20))
 	if err != nil {
-		http.Error(w, "failed to read body", http.StatusBadRequest)
+		http.Error(w, "request body too large or unreadable", http.StatusBadRequest)
 		return
 	}
 

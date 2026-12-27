@@ -93,7 +93,7 @@ func (s *Server) HandleRequest(req rpcRequest) rpcResponse {
 				},
 				"serverInfo": map[string]any{
 					"name":    "ojas-layer",
-					"version": "1.0.0",
+					"version": "1.1.1",
 				},
 			},
 		}

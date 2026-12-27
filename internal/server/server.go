@@ -88,7 +88,7 @@ func (s *AppServer) Handler() http.Handler {
 }
 
 func (s *AppServer) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "product": "OJAS-Layer", "version": "1.0.0"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "product": "OJAS-Layer", "version": "1.1.1"})
 }
 
 func (s *AppServer) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +121,7 @@ func (s *AppServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		RepoPath string `json:"repo_path"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.RepoPath == "" {
 		http.Error(w, "repo_path is required", http.StatusBadRequest)
 		return
@@ -151,6 +152,7 @@ func (s *AppServer) handleOptimize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req engine.OptimizeRequest
+	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
@@ -171,6 +173,7 @@ func (s *AppServer) handleDistill(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		RawLog string `json:"raw_log"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
@@ -189,6 +192,7 @@ func (s *AppServer) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 		Symbol   string `json:"symbol"`
 		LogID    string `json:"log_id"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
@@ -245,6 +249,7 @@ func (s *AppServer) handleProviders(w http.ResponseWriter, r *http.Request) {
 			Provider string `json:"provider"`
 			APIKey   string `json:"api_key"`
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Provider == "" || req.APIKey == "" {
 			http.Error(w, "provider and api_key required", http.StatusBadRequest)
 			return
@@ -254,6 +259,10 @@ func (s *AppServer) handleProviders(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "stored_in_os_keychain"})
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET or POST required", http.StatusMethodNotAllowed)
 		return
 	}
 
@@ -277,7 +286,15 @@ func (s *AppServer) handleSecurityClear(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		Target string `json:"target"` // "history", "indexes", "all"
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	if req.Target != "history" && req.Target != "indexes" && req.Target != "all" {
+		http.Error(w, "target must be history, indexes, or all", http.StatusBadRequest)
+		return
+	}
 	if req.Target == "history" || req.Target == "all" {
 		_ = s.Engine.Analytics.Clear()
 	}
@@ -296,9 +313,25 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func isLoopbackOrigin(origin string) bool {
+	if origin == "" {
+		return true
+	}
+	return origin == "http://127.0.0.1:4242" || origin == "http://localhost:4242" ||
+		strings.HasPrefix(origin, "http://127.0.0.1:") || strings.HasPrefix(origin, "http://localhost:")
+}
+
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			if !isLoopbackOrigin(origin) {
+				http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+		}
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-OJAS-Provider, X-OJAS-Bypass")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {

@@ -23,9 +23,11 @@ func TestSafeJoinPreventsTraversal(t *testing.T) {
 }
 
 func TestRedactSecrets(t *testing.T) {
-	raw := "key=sk-ant-api03-1234567890abcdef123456 and openai=sk-proj-abcdefghijklmnop1234"
+	raw := "key=sk-ant-api03-1234567890abcdef123456 and openai=sk-proj-abcdefghijklmnop1234 gh=github_pat_11ABCDEFG01234567890123456789 slack=xoxb-1234567890-abcdef xai=xai-abcdefghijklmnop Authorization: Bearer my.secret.jwt"
 	redacted := RedactSecrets(raw)
-	if strings.Contains(redacted, "1234567890") || strings.Contains(redacted, "abcdefghijklmnop") {
-		t.Fatalf("secret was not redacted: %s", redacted)
+	for _, leaked := range []string{"1234567890", "abcdefghijklmnop", "github_pat_11ABCDEFG", "xoxb-1234567890", "xai-abcdefghijklmnop", "my.secret.jwt"} {
+		if strings.Contains(redacted, leaked) {
+			t.Fatalf("secret was not redacted (%s): %s", leaked, redacted)
+		}
 	}
 }

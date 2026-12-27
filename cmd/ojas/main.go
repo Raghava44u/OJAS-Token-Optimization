@@ -21,7 +21,7 @@ import (
 //go:embed web/*
 var webFS embed.FS
 
-const Version = "1.0.0"
+const Version = "1.1.1"
 
 func main() {
 	log.SetOutput(os.Stderr)
