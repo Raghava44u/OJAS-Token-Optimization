@@ -2,7 +2,7 @@
 
 **Make Every Token Count.**
 
-OJAS-Layer is a local-first, cross-platform AI context optimization platform positioned between your coding environment (VS Code, Cursor, Google Antigravity, Claude Code, custom agents) and your AI provider (OpenAI, Anthropic, Google Gemini, DeepSeek, local models).
+OJAS-Layer optimizes context locally for your existing coding agent. Your editor keeps its selected model and account. MCP tools run when called, and optional host hooks can transform eligible tool results. See the [platform compatibility matrix](docs/model-independence.md).
 
 ## Core Capabilities
 

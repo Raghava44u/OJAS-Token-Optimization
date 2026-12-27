@@ -17,7 +17,7 @@ export function activate(context: vscode.ExtensionContext) {
       const data = await requestJSON(`${getUrl()}/api/analytics`, 'GET');
       const saved = data.total_tokens_saved || 0;
       const pct = data.avg_reduction_percent || 0;
-      statusBar.text = `$(zap) OJAS: ${saved.toLocaleString()} saved (${pct}%)`;
+      statusBar.text = `$(zap) OJAS: ${saved.toLocaleString()} est. saved (${pct}%)`;
     } catch {
       statusBar.text = '$(zap) OJAS: Offline';
     }

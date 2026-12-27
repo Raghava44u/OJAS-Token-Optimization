@@ -2,6 +2,7 @@ package selector
 
 import (
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -12,9 +13,9 @@ import (
 
 // SelectionRequest specifies inputs for local context selection.
 type SelectionRequest struct {
-	Query       string
-	ErrorRefs   []string // e.g., ["tests/checkout.test.js:29"]
-	MaxFiles    int
+	Query        string
+	ErrorRefs    []string // e.g., ["tests/checkout.test.js:29"]
+	MaxFiles     int
 	IncludeTests bool
 }
 
@@ -34,11 +35,22 @@ func SelectRelevant(idx *astindex.RepoIndex, req SelectionRequest) []FileScore {
 		return nil
 	}
 	maxFiles := req.MaxFiles
+	arch := architectureIntent.MatchString(req.Query)
+	var g graph
+	if arch {
+		g = dependencies(idx)
+	}
 	if maxFiles <= 0 {
-		maxFiles = 6
+		maxFiles = min(16, 3+len(idx.Files)/10)
+		if arch {
+			maxFiles = 32
+		}
 	}
 
 	queryTokens := extractKeywords(req.Query)
+	if arch {
+		delete(queryTokens, "request")
+	}
 	gitModified := getGitModifiedFiles(idx.RepoPath)
 
 	// Build error file set
@@ -58,6 +70,12 @@ func SelectRelevant(idx *astindex.RepoIndex, req SelectionRequest) []FileScore {
 		var reasons []string
 		var relSyms []string
 
+		if arch {
+			if testPath.MatchString(rel) {
+				continue
+			}
+			score, reasons, relSyms = architectureScore(g, rel, fi)
+		}
 		// 1. Direct error file hit
 		for ef := range errorFiles {
 			if strings.HasSuffix(rel, ef) || rel == ef {
@@ -141,6 +159,23 @@ func SelectRelevant(idx *astindex.RepoIndex, req SelectionRequest) []FileScore {
 		return scores[i].Score > scores[j].Score
 	})
 
+	if arch {
+		// Prefer breadth before spending any remaining budget on sibling files.
+		seen := map[string]bool{}
+		var first, rest []FileScore
+		for _, sc := range scores {
+			dir := path.Dir(sc.Path)
+			if seen[dir] {
+				if len(sc.RelevantSymbols) > 0 || req.MaxFiles > 0 {
+					rest = append(rest, sc)
+				}
+			} else {
+				first = append(first, sc)
+				seen[dir] = true
+			}
+		}
+		scores = append(first, rest...)
+	}
 	if len(scores) > maxFiles {
 		scores = scores[:maxFiles]
 	}

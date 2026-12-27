@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -31,17 +32,20 @@ type OptimizeRequest struct {
 
 // OptimizeResult contains the optimized prompt payload, retained/omitted breakdown, and metrics.
 type OptimizeResult struct {
-	OptimizedContext  string               `json:"optimized_context"`
-	Manifest          string               `json:"manifest"`
-	DistilledLog      string               `json:"distilled_log,omitempty"`
-	SelectedFiles     []selector.FileScore `json:"selected_files"`
-	FoldedFiles       []*stub.FoldedFile   `json:"folded_files"`
-	BaselineTokens    int                  `json:"baseline_tokens"`
-	OptimizedTokens   int                  `json:"optimized_tokens"`
-	TokensSaved       int                  `json:"tokens_saved"`
-	ReductionPercent  float64              `json:"reduction_percent"`
-	OverheadMs        float64              `json:"overhead_ms"`
-	AppliedMethods    []string             `json:"applied_methods"`
+	Coverage         selector.Coverage    `json:"coverage"`
+	SavingsBasis     string               `json:"savings_basis"`
+	Tokenizer        string               `json:"tokenizer"`
+	OptimizedContext string               `json:"optimized_context"`
+	Manifest         string               `json:"manifest"`
+	DistilledLog     string               `json:"distilled_log,omitempty"`
+	SelectedFiles    []selector.FileScore `json:"selected_files"`
+	FoldedFiles      []*stub.FoldedFile   `json:"folded_files"`
+	BaselineTokens   int                  `json:"baseline_tokens"`
+	OptimizedTokens  int                  `json:"optimized_tokens"`
+	TokensSaved      int                  `json:"tokens_saved"`
+	ReductionPercent float64              `json:"reduction_percent"`
+	OverheadMs       float64              `json:"overhead_ms"`
+	AppliedMethods   []string             `json:"applied_methods"`
 }
 
 // Engine coordinates local indexing, optimization, retrieval, and analytics.
@@ -86,13 +90,6 @@ func (e *Engine) IndexRepository(repoPath string) (*astindex.RepoIndex, *astinde
 // Optimize executes the full Context Firewall pipeline locally.
 func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 	t0 := time.Now()
-	if req.Model == "" {
-		req.Model = "gpt-4o"
-	}
-	if req.Provider == "" {
-		req.Provider = "openai"
-	}
-
 	idx, _, err := e.IndexRepository(req.RepoPath)
 	if err != nil {
 		return nil, err
@@ -110,7 +107,12 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 	baselineRaw.WriteString("\n")
 
 	// Include full repo source in baseline estimate (up to all indexed files)
+	var paths []string
 	for rel := range idx.Files {
+		paths = append(paths, rel)
+	}
+	sort.Strings(paths)
+	for _, rel := range paths {
 		if p, err := security.SafeJoin(req.RepoPath, rel); err == nil {
 			if b, err := os.ReadFile(p); err == nil {
 				baselineRaw.Write(b)
@@ -148,6 +150,7 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 
 	// 3. AST / Stub Folder
 	var folded []*stub.FoldedFile
+	var included []string
 	var foldedBuilder strings.Builder
 	for _, sc := range selected {
 		keep := make(map[string]bool)
@@ -156,6 +159,7 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 		}
 		ff, err := stub.FoldFile(req.RepoPath, sc.Path, idx.Files[sc.Path], keep, true)
 		if err == nil {
+			included = append(included, sc.Path)
 			folded = append(folded, ff)
 			foldedBuilder.WriteString(ff.Content)
 			foldedBuilder.WriteString("\n")
@@ -164,7 +168,7 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 	methods = append(methods, "ast_stub_folder")
 
 	// 4. Base + Delta Manifest
-	m := manifest.BuildFromIndex(idx, nil, fmt.Sprintf("Task: %s (history turns=%d folded)", req.Query, len(req.History)), errRefs)
+	m := manifest.BuildFromIndex(idx, nil, fmt.Sprintf("Task: %s (history turns=%d folded)", security.RedactSecrets(req.Query), len(req.History)), errRefs)
 	if logPointer != "" {
 		m.AddPointer("log", logPointer+".log", req.RawLog)
 	}
@@ -181,12 +185,11 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 	}
 	optBuilder.WriteString("\n=== FOLDED CODE ===\n")
 	optBuilder.WriteString(foldedBuilder.String())
-	optBuilder.WriteString("\n=== TASK ===\n")
-	optBuilder.WriteString(security.RedactSecrets(req.Query))
+	// The delta already contains the task.
 
 	optimizedCtx := optBuilder.String()
-	baseTok := analytics.EstimateTokens(req.Model, baselineRaw.String())
-	optTok := analytics.EstimateTokens(req.Model, optimizedCtx)
+	coverage := selector.Measure(idx, req.Query, included)
+	baseTok, optTok, counter := analytics.EstimatePair(req.Model, baselineRaw.String(), optimizedCtx)
 	saved := max(0, baseTok-optTok)
 	pct := 0.0
 	if baseTok > 0 {
@@ -194,26 +197,23 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 	}
 	overheadMs := float64(time.Since(t0).Microseconds()) / 1000.0
 
-	actualCost, baseCost, costSaved := analytics.CalculateCosts(req.Model, baseTok, optTok, 0, 0)
 	_ = e.Analytics.Record(analytics.RequestRecord{
-		RequestID:             fmt.Sprintf("req_%d", time.Now().UnixNano()),
-		Timestamp:             time.Now().UTC(),
-		Project:               filepath.Base(req.RepoPath),
-		Environment:           req.Environment,
-		Provider:              req.Provider,
-		Model:                 req.Model,
-		EstimatedBaselineIn:   baseTok,
-		OptimizedIn:           optTok,
-		TokensSaved:           saved,
-		ReductionPercent:      pct,
-		ActualCostUSD:         actualCost,
-		EstimatedBaselineCost: baseCost,
-		CostSavedUSD:          costSaved,
-		OptimizationMethods:   methods,
-		OptimizationMs:        overheadMs,
+		RequestID:           fmt.Sprintf("req_%d", time.Now().UnixNano()),
+		Timestamp:           time.Now().UTC(),
+		Project:             filepath.Base(req.RepoPath),
+		Environment:         req.Environment,
+		Provider:            req.Provider,
+		Model:               req.Model,
+		EstimatedBaselineIn: baseTok,
+		OptimizedIn:         optTok,
+		TokensSaved:         saved,
+		ReductionPercent:    pct,
+		OptimizationMethods: methods,
+		OptimizationMs:      overheadMs,
 	})
 
 	return &OptimizeResult{
+		Coverage: coverage, SavingsBasis: "estimated_context", Tokenizer: counter,
 		OptimizedContext: optimizedCtx,
 		Manifest:         manifestStr,
 		DistilledLog:     distilledLog,

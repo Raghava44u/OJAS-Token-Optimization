@@ -41,6 +41,17 @@ func main() {
 	}
 
 	eng, err := engine.New(os.Getenv("OJAS_DATA_DIR"))
+	if cmd == "hook" {
+		var output any
+		if err == nil && len(os.Args) == 3 {
+			output = runHook(eng, os.Args[2], os.Stdin)
+		}
+		if output == nil {
+			output = struct{}{}
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(output)
+		return
+	}
 	if err != nil {
 		log.Fatalf("failed to initialize OJAS engine: %v", err)
 	}
@@ -99,7 +110,7 @@ func main() {
 		repo := fs.String("repo", ".", "Repository path")
 		query := fs.String("query", "", "Task query")
 		logFile := fs.String("log", "", "Optional raw log file path")
-		model := fs.String("model", "gpt-4o", "Target model")
+		model := fs.String("model", "", "Optional local token estimation hint")
 		_ = fs.Parse(os.Args[2:])
 		var rawLog string
 		if *logFile != "" {
@@ -159,6 +170,7 @@ func printUsage() {
 Usage:
   ojas serve [--addr 127.0.0.1:4242]   Start local dashboard & AI gateway
   ojas mcp                             Start MCP server over stdio
+  ojas hook <client>                   Process one supported host hook via stdio
   ojas index <repo_path>               Index or incrementally update a repository
   ojas optimize --repo <p> --query <q> Optimize context for a task
   ojas distill <log_file>              Distill noisy terminal/test logs
@@ -171,6 +183,6 @@ Usage:
   ojas start | stop | restart           Manage the local gateway
   ojas desktop                         Open Integrations and start the gateway
   ojas uninstall                       Stop the gateway and disconnect managed clients
-  ojas analytics                       Show local token & cost savings summary
+  ojas analytics                       Show local context estimates and reported usage
   ojas version                         Print version`)
 }

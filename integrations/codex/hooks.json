@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "ojas hook codex", "timeout": 5 }] }
+    ]
+  }
+}

@@ -45,15 +45,15 @@ type Symbol struct {
 
 // FileIndex holds parsed AST information for a single file.
 type FileIndex struct {
-	Path       string    `json:"path"`
-	Language   string    `json:"language"`
-	SHA256     string    `json:"sha256"`
-	ModTime    int64     `json:"mod_time"`
-	Size       int64     `json:"size"`
-	LineCount  int       `json:"line_count"`
-	Imports    []string  `json:"imports,omitempty"`
-	Symbols    []Symbol  `json:"symbols,omitempty"`
-	IndexedAt  time.Time `json:"indexed_at"`
+	Path      string    `json:"path"`
+	Language  string    `json:"language"`
+	SHA256    string    `json:"sha256"`
+	ModTime   int64     `json:"mod_time"`
+	Size      int64     `json:"size"`
+	LineCount int       `json:"line_count"`
+	Imports   []string  `json:"imports,omitempty"`
+	Symbols   []Symbol  `json:"symbols,omitempty"`
+	IndexedAt time.Time `json:"indexed_at"`
 }
 
 // RepoIndex is the complete local AST & dependency index for a repository.
@@ -127,6 +127,9 @@ func IndexRepo(repoPath string, existing *RepoIndex) (*RepoIndex, *IndexStats, e
 			if skipDirs[d.Name()] {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
 		lang, ok := DetectLanguage(path)

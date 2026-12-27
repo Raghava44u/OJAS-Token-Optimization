@@ -1,0 +1,113 @@
+{
+  "snapshot_sha256": "50680d2521516ec1f2e2f21c2c99690e441899d57aa3c4134821a1c01dd52350",
+  "hook_processes": [
+    {
+      "host": "copilot",
+      "utc": "2026-12-27T08:56:47Z",
+      "exit": 0,
+      "process_ms": 241.669,
+      "returned": [
+        "modifiedResult"
+      ],
+      "output_bytes": 235
+    },
+    {
+      "host": "copilot",
+      "utc": "2026-12-27T08:56:53Z",
+      "exit": 0,
+      "process_ms": 10.881,
+      "returned": [],
+      "output_bytes": 3
+    },
+    {
+      "host": "copilot",
+      "utc": "2026-12-27T08:59:07Z",
+      "exit": 0,
+      "process_ms": 74.675,
+      "returned": [
+        "modifiedResult"
+      ],
+      "output_bytes": 235
+    }
+  ],
+  "local_estimates": [
+    {
+      "timestamp": "2026-12-27T08:56:47.315572Z",
+      "environment": "hook-copilot",
+      "estimated_baseline_input_tokens": 748,
+      "optimized_input_tokens": 39,
+      "tokens_saved": 709
+    },
+    {
+      "timestamp": "2026-12-27T08:59:07.228192Z",
+      "environment": "hook-copilot",
+      "estimated_baseline_input_tokens": 748,
+      "optimized_input_tokens": 39,
+      "tokens_saved": 709
+    }
+  ],
+  "codex_cli_only": [
+    {
+      "exit": 0,
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed",
+        "item.started",
+        "item.started",
+        "item.completed",
+        "item.completed",
+        "item.completed",
+        "turn.completed"
+      ],
+      "arm": "baseline",
+      "path": true,
+      "delta": true,
+      "proof": false,
+      "none": true,
+      "command_ok": true,
+      "usage": {
+        "input_tokens": 26771,
+        "cached_input_tokens": 23435,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 102,
+        "reasoning_output_tokens": 0
+      },
+      "diagnostics": [
+        "review"
+      ]
+    },
+    {
+      "exit": 0,
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed",
+        "item.started",
+        "item.started",
+        "item.completed",
+        "item.completed",
+        "item.completed",
+        "turn.completed"
+      ],
+      "arm": "candidate",
+      "path": true,
+      "delta": true,
+      "proof": false,
+      "none": true,
+      "command_ok": true,
+      "usage": {
+        "input_tokens": 26772,
+        "cached_input_tokens": 23435,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 88,
+        "reasoning_output_tokens": 0
+      },
+      "diagnostics": [
+        "untrusted",
+        "disabled",
+        "review"
+      ]
+    }
+  ]
+}

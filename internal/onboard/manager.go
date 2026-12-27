@@ -286,6 +286,8 @@ func register(ctx context.Context, c Client, bin string, add bool, expected json
 		spec := map[string]any{"command": bin, "args": []string{"mcp"}}
 		if c.ID == "vscode" {
 			spec["type"] = "stdio"
+		} else if c.ID == "copilot" {
+			spec["type"] = "local"
 		}
 		raw, _ := json.Marshal(spec)
 		out = cfile.add(c.Key, raw)

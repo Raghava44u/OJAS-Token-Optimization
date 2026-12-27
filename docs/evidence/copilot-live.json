@@ -1,0 +1,183 @@
+[
+  {
+    "utc": "2026-12-27T08:55:25.512Z",
+    "runtime": "1.0.116",
+    "mode": "auto",
+    "calls": [
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 15617,
+        "outputTokens": 176,
+        "cacheReadTokens": 8704
+      },
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 16599,
+        "outputTokens": 328,
+        "cacheReadTokens": 14848
+      },
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 16989,
+        "outputTokens": 15,
+        "cacheReadTokens": 15872
+      }
+    ],
+    "tools": [
+      {
+        "success": true,
+        "repeats": 128,
+        "annotation": false
+      },
+      {
+        "success": true,
+        "repeats": 0,
+        "annotation": false
+      }
+    ],
+    "chosen": "mai-code-2-flash",
+    "candidates": 1,
+    "prompt_group": 1,
+    "system.message_matches_first_after_session_normalization": true,
+    "instruction.update_matches_first_after_session_normalization": true,
+    "answer_present": true,
+    "prompt_sha256": "bc50cc5c70372f33ddcf88848cbd2d786ecabdb35226c2ae67bb3bcd9f28722d",
+    "path_correct": true,
+    "literal_delta_correct": true,
+    "answer_correct": true,
+    "answer_annotation": false
+  },
+  {
+    "utc": "2026-12-27T08:56:33.719Z",
+    "runtime": "1.0.116",
+    "mode": "auto",
+    "calls": [
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 15618,
+        "outputTokens": 157,
+        "cacheReadTokens": 13824
+      },
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 15831,
+        "outputTokens": 366,
+        "cacheReadTokens": 14848
+      },
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 16267,
+        "outputTokens": 88,
+        "cacheReadTokens": 6656
+      },
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 16417,
+        "outputTokens": 76,
+        "cacheReadTokens": 15872
+      }
+    ],
+    "tools": [
+      {
+        "success": true,
+        "repeats": 1,
+        "annotation": true
+      },
+      {
+        "success": false,
+        "repeats": 0,
+        "annotation": false
+      },
+      {
+        "success": true,
+        "repeats": 0,
+        "annotation": false
+      }
+    ],
+    "chosen": "mai-code-2-flash",
+    "candidates": 1,
+    "prompt_group": 1,
+    "system.message_matches_first_after_session_normalization": true,
+    "instruction.update_matches_first_after_session_normalization": true,
+    "answer_present": true,
+    "prompt_sha256": "bc50cc5c70372f33ddcf88848cbd2d786ecabdb35226c2ae67bb3bcd9f28722d",
+    "path_correct": true,
+    "literal_delta_correct": true,
+    "answer_correct": true,
+    "answer_annotation": true
+  },
+  {
+    "utc": "2026-12-27T08:58:01.275Z",
+    "runtime": "1.0.116",
+    "mode": "auto",
+    "calls": [
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 15611,
+        "outputTokens": 97,
+        "cacheReadTokens": 13824
+      },
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 16514,
+        "outputTokens": 65,
+        "cacheReadTokens": 14848
+      }
+    ],
+    "tools": [
+      {
+        "success": true,
+        "repeats": 128,
+        "annotation": false
+      }
+    ],
+    "chosen": "mai-code-2-flash",
+    "candidates": 1,
+    "prompt_group": 2,
+    "system.message_matches_first_after_session_normalization": true,
+    "instruction.update_matches_first_after_session_normalization": true,
+    "answer_present": true,
+    "prompt_sha256": "0b1d3bfed5fa42f5b60ba5acdac7939750932e7dba20168f95d26132833f0c07",
+    "path_correct": true,
+    "literal_delta_correct": false,
+    "answer_correct": false,
+    "answer_annotation": false
+  },
+  {
+    "utc": "2026-12-27T08:58:58.203Z",
+    "runtime": "1.0.116",
+    "mode": "auto",
+    "calls": [
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 15612,
+        "outputTokens": 119,
+        "cacheReadTokens": 13824
+      },
+      {
+        "model": "mai-code-2-flash",
+        "inputTokens": 15787,
+        "outputTokens": 138,
+        "cacheReadTokens": 14848
+      }
+    ],
+    "tools": [
+      {
+        "success": true,
+        "repeats": 1,
+        "annotation": true
+      }
+    ],
+    "chosen": "mai-code-2-flash",
+    "candidates": 1,
+    "prompt_group": 2,
+    "system.message_matches_first_after_session_normalization": true,
+    "instruction.update_matches_first_after_session_normalization": true,
+    "answer_present": true,
+    "prompt_sha256": "0b1d3bfed5fa42f5b60ba5acdac7939750932e7dba20168f95d26132833f0c07",
+    "path_correct": true,
+    "literal_delta_correct": true,
+    "answer_correct": true,
+    "answer_annotation": true
+  }
+]

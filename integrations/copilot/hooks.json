@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      { "type": "command", "bash": "ojas hook copilot", "powershell": "ojas hook copilot", "timeoutSec": 5 }
+    ]
+  }
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/distiller"
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/engine"
+	"github.com/Raghava44u/OJAS-Token-Optimization/internal/security"
 )
 
 type rpcRequest struct {
@@ -138,7 +139,7 @@ func (s *Server) handleToolCall(id json.RawMessage, rawParams json.RawMessage) r
 		if err != nil {
 			return toolErr(id, err)
 		}
-		b, _ := json.MarshalIndent(map[string]any{"stats": stats, "languages": idx.Languages, "git_head": idx.GitHead}, "", "2")
+		b, _ := json.Marshal(map[string]any{"stats": stats, "languages": idx.Languages, "git_head": idx.GitHead})
 		resultText = string(b)
 
 	case "ojas_select_context":
@@ -154,13 +155,21 @@ func (s *Server) handleToolCall(id json.RawMessage, rawParams json.RawMessage) r
 		if err != nil {
 			return toolErr(id, err)
 		}
-		b, _ := json.MarshalIndent(res, "", "2")
+		// The optimized context already embeds the manifest, log and folded source.
+		if details, _ := params.Arguments["include_details"].(bool); !details {
+			res.Manifest = ""
+			res.DistilledLog = ""
+			for _, f := range res.FoldedFiles {
+				f.Content = ""
+			}
+		}
+		b, _ := json.Marshal(res)
 		resultText = string(b)
 
 	case "ojas_distill_log":
 		rawLog, _ := params.Arguments["raw_log"].(string)
-		dr := distiller.Distill(rawLog)
-		b, _ := json.MarshalIndent(dr, "", "2")
+		dr := distiller.Distill(security.RedactSecrets(rawLog))
+		b, _ := json.Marshal(dr)
 		resultText = string(b)
 
 	case "ojas_retrieve_symbol":
@@ -186,7 +195,7 @@ func (s *Server) handleToolCall(id json.RawMessage, rawParams json.RawMessage) r
 		if err != nil {
 			return toolErr(id, err)
 		}
-		b, _ := json.MarshalIndent(sum, "", "2")
+		b, _ := json.Marshal(sum)
 		resultText = string(b)
 
 	default:
@@ -232,13 +241,14 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "ojas_select_context",
-			"description": "Select and fold relevant AST context, distill logs, and return Base+Delta manifest with token savings.",
+			"description": "Select and fold relevant AST context, distill logs, and return Base+Delta manifest with local token estimates. Use before reading entire files. Retrieve omitted symbols on demand.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"repo_path": map[string]any{"type": "string"},
-					"query":     map[string]any{"type": "string"},
-					"raw_log":   map[string]any{"type": "string"},
+					"repo_path":       map[string]any{"type": "string"},
+					"query":           map[string]any{"type": "string"},
+					"include_details": map[string]any{"type": "boolean", "description": "Repeat embedded source and manifest as separate fields for structured clients."},
+					"raw_log":         map[string]any{"type": "string"},
 				},
 				"required": []string{"repo_path", "query"},
 			},

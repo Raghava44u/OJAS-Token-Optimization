@@ -53,6 +53,7 @@ func Discover() []Client {
 	}
 	return []Client{
 		{"vscode", "Visual Studio Code", join(config, "Code", "User", "mcp.json"), vscode != "", "MCP · stdio", "servers", "", "Open MCP: List Servers and start or trust OJAS-Layer when prompted."},
+		{"copilot", "GitHub Copilot CLI", join(envDir("COPILOT_HOME", join(userHome, ".copilot")), "mcp-config.json"), locate("copilot", "", "") != "", "MCP · stdio", "mcpServers", "", "Run /mcp in Copilot CLI and review the OJAS-Layer tools."},
 		{"cursor", "Cursor", join(userHome, ".cursor", "mcp.json"), cursor != "", "MCP · stdio", "mcpServers", "", "Open Cursor Settings → Tools & MCP. Reload Cursor if the server does not appear."},
 		{"antigravity", "Google Antigravity", antigravity, anti != "", "MCP · stdio", "mcpServers", "", "Refresh the MCP Servers panel and approve tool access if prompted."},
 		{"codex", "OpenAI Codex", join(codexDir, "config.toml"), codex != "", "MCP · stdio", "", codex, "Open a new Codex session or reload the IDE window if the server does not appear."},

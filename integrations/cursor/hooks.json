@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      { "matcher": "MCP:.*", "command": "ojas hook cursor" }
+    ]
+  }
+}

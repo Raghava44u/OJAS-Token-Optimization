@@ -11,68 +11,80 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tiktoken-go/tokenizer"
 )
-
-// ModelPricing holds USD per 1M tokens for input, cached input, and output.
-type ModelPricing struct {
-	InputPer1M      float64 `json:"input_per_1m"`
-	CachedInput1M   float64 `json:"cached_input_per_1m"`
-	OutputPer1M     float64 `json:"output_per_1m"`
-}
-
-var DefaultPricing = map[string]ModelPricing{
-	"gpt-4o":                   {InputPer1M: 2.50, CachedInput1M: 1.25, OutputPer1M: 10.00},
-	"gpt-4o-mini":              {InputPer1M: 0.15, CachedInput1M: 0.075, OutputPer1M: 0.60},
-	"claude-sonnet-4-20250514": {InputPer1M: 3.00, CachedInput1M: 0.30, OutputPer1M: 15.00},
-	"claude-3-5-sonnet-latest": {InputPer1M: 3.00, CachedInput1M: 0.30, OutputPer1M: 15.00},
-	"gemini-2.5-flash":         {InputPer1M: 0.15, CachedInput1M: 0.0375, OutputPer1M: 0.60},
-	"deepseek-chat":            {InputPer1M: 0.27, CachedInput1M: 0.07, OutputPer1M: 1.10},
-	"deepseek-coder":           {InputPer1M: 0.14, CachedInput1M: 0.07, OutputPer1M: 0.28},
-}
 
 // RequestRecord stores full telemetry for a single optimized request.
 type RequestRecord struct {
-	RequestID             string    `json:"request_id"`
-	Timestamp             time.Time `json:"timestamp"`
-	Project               string    `json:"project"`
-	Environment           string    `json:"environment"`
-	Provider              string    `json:"provider"`
-	Model                 string    `json:"model"`
-	EstimatedBaselineIn   int       `json:"estimated_baseline_input_tokens"`
-	OptimizedIn           int       `json:"optimized_input_tokens"`
-	ProviderReportedIn    int       `json:"provider_reported_input_tokens"`
-	CachedInputTokens     int       `json:"cached_input_tokens"`
-	OutputTokens          int       `json:"output_tokens"`
-	TotalTokens           int       `json:"total_tokens"`
-	TokensSaved           int       `json:"tokens_saved"`
-	ReductionPercent      float64   `json:"reduction_percent"`
-	ActualCostUSD         float64   `json:"actual_cost_usd"`
-	EstimatedBaselineCost float64   `json:"estimated_baseline_cost_usd"`
-	CostSavedUSD          float64   `json:"cost_saved_usd"`
-	OptimizationMethods   []string  `json:"optimization_methods"`
-	OptimizationMs        float64   `json:"optimization_overhead_ms"`
-	RetrievalCount        int       `json:"retrieval_requests"`
-	Bypassed              bool      `json:"bypassed"`
+	HasInput            bool      `json:"has_reported_input"`
+	HasOutput           bool      `json:"has_reported_output"`
+	SavingsBasis        string    `json:"savings_basis"`
+	RequestID           string    `json:"request_id"`
+	Timestamp           time.Time `json:"timestamp"`
+	Project             string    `json:"project"`
+	Environment         string    `json:"environment"`
+	Provider            string    `json:"provider"`
+	Model               string    `json:"model"`
+	EstimatedBaselineIn int       `json:"estimated_baseline_input_tokens"`
+	OptimizedIn         int       `json:"optimized_input_tokens"`
+	ProviderReportedIn  int       `json:"provider_reported_input_tokens"`
+	CachedInputTokens   int       `json:"cached_input_tokens"`
+	OutputTokens        int       `json:"output_tokens"`
+	TotalTokens         int       `json:"total_tokens"`
+	TokensSaved         int       `json:"tokens_saved"`
+	ReductionPercent    float64   `json:"reduction_percent"`
+	OptimizationMethods []string  `json:"optimization_methods"`
+	OptimizationMs      float64   `json:"optimization_overhead_ms"`
+	RetrievalCount      int       `json:"retrieval_requests"`
+	Bypassed            bool      `json:"bypassed"`
 }
 
 // Summary aggregates metrics across all recorded requests.
 type Summary struct {
-	TotalRequests          int                `json:"total_requests"`
-	TotalBaselineTokens    int                `json:"total_baseline_tokens"`
-	TotalOptimizedTokens   int                `json:"total_optimized_tokens"`
-	TotalTokensSaved       int                `json:"total_tokens_saved"`
-	AvgReductionPercent    float64            `json:"avg_reduction_percent"`
-	TotalActualCostUSD     float64            `json:"total_actual_cost_usd"`
-	TotalBaselineCostUSD   float64            `json:"total_baseline_cost_usd"`
-	TotalCostSavedUSD      float64            `json:"total_cost_saved_usd"`
-	ByModel                map[string]int     `json:"by_model"`
-	ByProject              map[string]int     `json:"by_project"`
+	InputReports         int            `json:"input_reports"`
+	OutputReports        int            `json:"output_reports"`
+	OutputTokens         int            `json:"provider_reported_output_tokens"`
+	SavingsBasis         string         `json:"savings_basis"`
+	ProviderReportedIn   int            `json:"provider_reported_input_tokens"`
+	TotalRequests        int            `json:"total_requests"`
+	TotalBaselineTokens  int            `json:"total_baseline_tokens"`
+	TotalOptimizedTokens int            `json:"total_optimized_tokens"`
+	TotalTokensSaved     int            `json:"total_tokens_saved"`
+	AvgReductionPercent  float64        `json:"avg_reduction_percent"`
+	ByModel              map[string]int `json:"by_model"`
+	ByProject            map[string]int `json:"by_project"`
 }
 
 var tokenSplitRe = regexp.MustCompile(`[A-Za-z0-9_]+|[^\sA-Za-z0-9_]`)
 
-// EstimateTokens estimates token counts using model-family heuristics.
+// EstimatePair uses the same counter for both texts. Chat framing and provider
+// transformations are unknown, even when the local vocabulary matches.
+func EstimatePair(model, base, optimized string) (int, int, string) {
+	name := strings.ToLower(model)
+
+	var codec tokenizer.Codec
+	var err error
+	if strings.HasPrefix(name, "gpt-4.1") || strings.HasPrefix(name, "gpt-5") {
+		codec, err = tokenizer.Get(tokenizer.O200kBase)
+	} else {
+		codec, err = tokenizer.ForModel(tokenizer.Model(name))
+	}
+	if err == nil {
+		a, e1 := codec.Count(base)
+		b, e2 := codec.Count(optimized)
+		if e1 == nil && e2 == nil {
+			return a, b, codec.GetName()
+		}
+	}
+	return heuristic(model, base), heuristic(model, optimized), "heuristic"
+}
+
 func EstimateTokens(model, text string) int {
+	n, _, _ := EstimatePair(model, text, "")
+	return n
+}
+func heuristic(model, text string) int {
 	if text == "" {
 		return 0
 	}
@@ -86,19 +98,6 @@ func EstimateTokens(model, text string) int {
 		return 1
 	}
 	return int(est)
-}
-
-// CalculateCosts computes actual and baseline USD costs for a request.
-func CalculateCosts(model string, baselineIn, actualIn, cachedIn, out int) (actualCost, baselineCost, saved float64) {
-	p, ok := DefaultPricing[model]
-	if !ok {
-		p = ModelPricing{InputPer1M: 2.50, CachedInput1M: 1.25, OutputPer1M: 10.00}
-	}
-	uncachedIn := max(0, actualIn-cachedIn)
-	actualCost = (float64(uncachedIn)*p.InputPer1M + float64(cachedIn)*p.CachedInput1M + float64(out)*p.OutputPer1M) / 1_000_000.0
-	baselineCost = (float64(baselineIn)*p.InputPer1M + float64(out)*p.OutputPer1M) / 1_000_000.0
-	saved = max(0.0, baselineCost-actualCost)
-	return math.Round(actualCost*1e6) / 1e6, math.Round(baselineCost*1e6) / 1e6, math.Round(saved*1e6) / 1e6
 }
 
 // Store persists RequestRecords locally in JSONL format.
@@ -117,12 +116,9 @@ func NewStore(path string) (*Store, error) {
 
 // Record appends a RequestRecord after computing TokensSaved and ReductionPercent.
 func (s *Store) Record(rec RequestRecord) error {
+	rec.SavingsBasis = "estimated_context"
 	if rec.EstimatedBaselineIn > 0 && !rec.Bypassed {
-		usedIn := rec.OptimizedIn
-		if rec.ProviderReportedIn > 0 {
-			usedIn = rec.ProviderReportedIn
-		}
-		rec.TokensSaved = max(0, rec.EstimatedBaselineIn-usedIn)
+		rec.TokensSaved = max(0, rec.EstimatedBaselineIn-rec.OptimizedIn)
 		rec.ReductionPercent = math.Round((float64(rec.TokensSaved)/float64(rec.EstimatedBaselineIn))*10000) / 100
 	}
 	if rec.Timestamp.IsZero() {
@@ -163,6 +159,12 @@ func (s *Store) List() ([]RequestRecord, error) {
 		}
 		var rec RequestRecord
 		if err := json.Unmarshal([]byte(line), &rec); err == nil {
+			// Legacy records mixed provider counts and estimates.
+			if rec.SavingsBasis == "" && rec.EstimatedBaselineIn > 0 && !rec.Bypassed {
+				rec.TokensSaved = max(0, rec.EstimatedBaselineIn-rec.OptimizedIn)
+				rec.ReductionPercent = math.Round(float64(rec.TokensSaved)*10000/float64(rec.EstimatedBaselineIn)) / 100
+				rec.SavingsBasis = "estimated_context"
+			}
 			out = append(out, rec)
 		}
 	}
@@ -176,21 +178,27 @@ func (s *Store) Summarize() (Summary, error) {
 		return Summary{}, err
 	}
 	sum := Summary{
-		ByModel:   make(map[string]int),
-		ByProject: make(map[string]int),
+		SavingsBasis: "estimated_context",
+		ByModel:      make(map[string]int),
+		ByProject:    make(map[string]int),
 	}
 	for _, r := range recs {
 		sum.TotalRequests++
 		sum.TotalBaselineTokens += r.EstimatedBaselineIn
 		inTok := r.OptimizedIn
-		if r.ProviderReportedIn > 0 {
-			inTok = r.ProviderReportedIn
+		if r.HasInput || r.ProviderReportedIn > 0 {
+			sum.InputReports++
+			sum.ProviderReportedIn += r.ProviderReportedIn
+		}
+		if r.HasOutput || r.OutputTokens > 0 {
+			sum.OutputReports++
+			sum.OutputTokens += r.OutputTokens
+		}
+		if !r.Bypassed {
+			r.TokensSaved = max(0, r.EstimatedBaselineIn-inTok)
 		}
 		sum.TotalOptimizedTokens += inTok
 		sum.TotalTokensSaved += r.TokensSaved
-		sum.TotalActualCostUSD += r.ActualCostUSD
-		sum.TotalBaselineCostUSD += r.EstimatedBaselineCost
-		sum.TotalCostSavedUSD += r.CostSavedUSD
 		if r.Model != "" {
 			sum.ByModel[r.Model] += r.TokensSaved
 		}
@@ -201,9 +209,6 @@ func (s *Store) Summarize() (Summary, error) {
 	if sum.TotalBaselineTokens > 0 {
 		sum.AvgReductionPercent = math.Round((float64(sum.TotalTokensSaved)/float64(sum.TotalBaselineTokens))*10000) / 100
 	}
-	sum.TotalActualCostUSD = math.Round(sum.TotalActualCostUSD*1e6) / 1e6
-	sum.TotalBaselineCostUSD = math.Round(sum.TotalBaselineCostUSD*1e6) / 1e6
-	sum.TotalCostSavedUSD = math.Round(sum.TotalCostSavedUSD*1e6) / 1e6
 	return sum, nil
 }
 
@@ -228,8 +233,8 @@ func (s *Store) ExportCSV() (string, error) {
 	w := csv.NewWriter(&sb)
 	_ = w.Write([]string{
 		"request_id", "timestamp", "project", "provider", "model",
-		"baseline_input_tokens", "optimized_input_tokens", "tokens_saved",
-		"reduction_percent", "actual_cost_usd", "cost_saved_usd", "methods",
+		"estimated_baseline_input_tokens", "estimated_optimized_input_tokens", "estimated_tokens_saved",
+		"reduction_percent", "provider_reported_input_tokens", "provider_reported_output_tokens", "methods",
 	})
 	for _, r := range recs {
 		_ = w.Write([]string{
@@ -242,11 +247,16 @@ func (s *Store) ExportCSV() (string, error) {
 			fmt.Sprintf("%d", r.OptimizedIn),
 			fmt.Sprintf("%d", r.TokensSaved),
 			fmt.Sprintf("%.2f", r.ReductionPercent),
-			fmt.Sprintf("%.6f", r.ActualCostUSD),
-			fmt.Sprintf("%.6f", r.CostSavedUSD),
-			strings.Join(r.OptimizationMethods, "|"),
+			reported(r.ProviderReportedIn, r.HasInput), reported(r.OutputTokens, r.HasOutput), strings.Join(r.OptimizationMethods, "|"),
 		})
 	}
 	w.Flush()
 	return sb.String(), w.Error()
+}
+
+func reported(n int, known bool) string {
+	if !known && n == 0 {
+		return ""
+	}
+	return fmt.Sprint(n)
 }

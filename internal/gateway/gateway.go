@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -73,20 +74,22 @@ func (g *Gateway) HandleOpenAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload map[string]any
-	if err := json.Unmarshal(rawBody, &payload); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(rawBody))
+	decoder.UseNumber()
+	if !json.Valid(rawBody) || decoder.Decode(&payload) != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
 
 	model, _ := payload["model"].(string)
 	if model == "" {
-		model = "gpt-4o"
+		http.Error(w, "Supply the selected model", http.StatusBadRequest)
+		return
 	}
 	provider := detectProvider(r.Header.Get("X-OJAS-Provider"), model)
 	bypass := strings.EqualFold(r.Header.Get("X-OJAS-Bypass"), "true")
 
 	baselineText := extractMessagesText(payload["messages"])
-	baselineTok := analytics.EstimateTokens(model, baselineText)
 
 	var methods []string
 	if !bypass {
@@ -98,17 +101,20 @@ func (g *Gateway) HandleOpenAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	optimizedText := extractMessagesText(payload["messages"])
-	optimizedTok := analytics.EstimateTokens(model, optimizedText)
+	baselineTok, optimizedTok, counter := analytics.EstimatePair(model, baselineText, optimizedText)
 	saved := max(0, baselineTok-optimizedTok)
 	pct := 0.0
 	if baselineTok > 0 {
 		pct = float64(int((float64(saved)/float64(baselineTok))*10000)) / 100.0
 	}
 
-	outBody, _ := json.Marshal(payload)
+	outBody := rawBody
+	if len(methods) > 0 {
+		outBody, _ = json.Marshal(payload)
+	}
 	targetURL := g.upstreamURL(provider, "/v1/chat/completions")
 	if targetURL == "" {
-		http.Error(w, "This provider is available through MCP. For gateway use, configure an OpenAI-compatible upstream and select X-OJAS-Provider: custom.", http.StatusBadRequest)
+		http.Error(w, "Specify a supported X-OJAS-Provider or configure a compatible upstream and select custom. MCP does not route API traffic.", http.StatusBadRequest)
 		return
 	}
 
@@ -131,7 +137,8 @@ func (g *Gateway) HandleOpenAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
-	// Disclose optimization metadata in response headers
+	w.Header().Set("X-OJAS-Savings-Basis", "estimated_context")
+	w.Header().Set("X-OJAS-Tokenizer", counter)
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 	w.Header().Set("X-OJAS-Provider", provider)
 	w.Header().Set("X-OJAS-Baseline-Tokens", fmt.Sprintf("%d", baselineTok))
@@ -144,11 +151,13 @@ func (g *Gateway) HandleOpenAIChat(w http.ResponseWriter, r *http.Request) {
 
 	isStream, _ := payload["stream"].(bool)
 	if isStream || strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		var observer streamUsage
+		stream := io.TeeReader(resp.Body, &observer)
 		w.WriteHeader(resp.StatusCode)
 		if flusher, ok := w.(http.Flusher); ok {
 			buf := make([]byte, 4096)
 			for {
-				n, readErr := resp.Body.Read(buf)
+				n, readErr := stream.Read(buf)
 				if n > 0 {
 					_, _ = w.Write(buf[:n])
 					flusher.Flush()
@@ -158,63 +167,44 @@ func (g *Gateway) HandleOpenAIChat(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else {
-			_, _ = io.Copy(w, resp.Body)
+			_, _ = io.Copy(w, stream)
 		}
-		_ = g.recordGatewayUsage(provider, model, baselineTok, optimizedTok, 0, 0, 0, methods, bypass)
+		_ = g.recordGatewayUsage(provider, model, baselineTok, optimizedTok, observer.usage, methods, bypass)
 		return
 	}
 
 	respBytes, _ := io.ReadAll(resp.Body)
-	var respJSON map[string]any
-	var reportedIn, cachedIn, outTok int
-	if json.Unmarshal(respBytes, &respJSON) == nil {
-		if usage, ok := respJSON["usage"].(map[string]any); ok {
-			if v, ok := usage["prompt_tokens"].(float64); ok {
-				reportedIn = int(v)
-			}
-			if v, ok := usage["completion_tokens"].(float64); ok {
-				outTok = int(v)
-			}
-			if det, ok := usage["prompt_tokens_details"].(map[string]any); ok {
-				if v, ok := det["cached_tokens"].(float64); ok {
-					cachedIn = int(v)
-				}
-			}
-		}
-	}
-	_ = g.recordGatewayUsage(provider, model, baselineTok, optimizedTok, reportedIn, cachedIn, outTok, methods, bypass)
+	var usage usageReport
+	usage.read(respBytes)
+	_ = g.recordGatewayUsage(provider, model, baselineTok, optimizedTok, usage, methods, bypass)
 
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(respBytes)
 }
 
-func (g *Gateway) recordGatewayUsage(provider, model string, baseIn, optIn, repIn, cachedIn, outTok int, methods []string, bypass bool) error {
+func (g *Gateway) recordGatewayUsage(provider, model string, baseIn, optIn int, usage usageReport, methods []string, bypass bool) error {
 	if g.Engine == nil || g.Engine.Analytics == nil {
 		return nil
 	}
-	actualIn := optIn
-	if repIn > 0 {
-		actualIn = repIn
-	}
-	actualCost, baseCost, costSaved := analytics.CalculateCosts(model, baseIn, actualIn, cachedIn, outTok)
+
 	return g.Engine.Analytics.Record(analytics.RequestRecord{
-		RequestID:             fmt.Sprintf("gw_%d", time.Now().UnixNano()),
-		Timestamp:             time.Now().UTC(),
-		Project:               "gateway",
-		Environment:           "api-gateway",
-		Provider:              provider,
-		Model:                 model,
-		EstimatedBaselineIn:   baseIn,
-		OptimizedIn:           optIn,
-		ProviderReportedIn:    repIn,
-		CachedInputTokens:     cachedIn,
-		OutputTokens:          outTok,
-		TotalTokens:           actualIn + outTok,
-		ActualCostUSD:         actualCost,
-		EstimatedBaselineCost: baseCost,
-		CostSavedUSD:          costSaved,
-		OptimizationMethods:   methods,
-		Bypassed:              bypass,
+		RequestID:           fmt.Sprintf("gw_%d", time.Now().UnixNano()),
+		Timestamp:           time.Now().UTC(),
+		Project:             "gateway",
+		Environment:         "api-gateway",
+		Provider:            provider,
+		Model:               model,
+		EstimatedBaselineIn: baseIn,
+		OptimizedIn:         optIn,
+		HasInput:            usage.Input != nil,
+		HasOutput:           usage.Output != nil,
+		ProviderReportedIn:  value(usage.Input),
+		CachedInputTokens:   usage.Details.Cached,
+		OutputTokens:        value(usage.Output),
+		TotalTokens:         value(usage.Input) + value(usage.Output),
+
+		OptimizationMethods: methods,
+		Bypassed:            bypass,
 	})
 }
 
@@ -251,16 +241,14 @@ func detectProvider(headerProvider, model string) string {
 	}
 	m := strings.ToLower(model)
 	switch {
-	case strings.Contains(m, "claude"):
-		return "anthropic"
-	case strings.Contains(m, "deepseek"):
-		return "deepseek"
-	case strings.Contains(m, "gemini"):
-		return "gemini"
-	case strings.Contains(m, "llama") || strings.Contains(m, "qwen") || strings.Contains(m, "mistral"):
-		return "ollama"
-	default:
+	case strings.HasPrefix(m, "gpt-"), strings.HasPrefix(m, "o1-"), strings.HasPrefix(m, "o3-"), strings.HasPrefix(m, "o4-"), m == "o1", m == "o3":
 		return "openai"
+	case strings.HasPrefix(m, "gemini-"):
+		return "gemini"
+	case strings.HasPrefix(m, "deepseek-"):
+		return "deepseek"
+	default:
+		return ""
 	}
 }
 
@@ -282,76 +270,25 @@ func extractMessagesText(raw any) string {
 }
 
 func optimizeChatMessages(msgs []any) ([]any, []string) {
+	out := append([]any(nil), msgs...)
 	var methods []string
-	out := make([]any, 0, len(msgs))
-	// Keep system prompt & latest 2 turns intact, distill noisy logs in user/tool turns,
-	// and summarize older intermediate turns into a compact delta line.
-	var oldSummary []string
 	for i, m := range msgs {
 		mm, ok := m.(map[string]any)
+		if !ok || (mm["role"] != "user" && mm["role"] != "tool") {
+			continue
+		}
+		content, ok := mm["content"].(string)
 		if !ok {
-			out = append(out, m)
 			continue
 		}
-		role, _ := mm["role"].(string)
-		content, _ := mm["content"].(string)
-
-		if role == "system" || i >= len(msgs)-2 {
-			if strings.Contains(content, "\x1b[") || strings.Contains(content, "node:internal/") || len(content) > 2500 {
-				dr := distiller.Distill(content)
-				if dr.DistilledChars > 0 && dr.DistilledChars < len(content) {
-					clone := cloneMap(mm)
-					clone["content"] = security.RedactSecrets(dr.Distilled)
-					out = append(out, clone)
-					methods = appendUnique(methods, "log_distiller")
-					continue
-				}
-			}
-			clone := cloneMap(mm)
-			clone["content"] = security.RedactSecrets(content)
-			out = append(out, clone)
+		compact := distiller.CompactRepeats(content)
+		if compact == content {
 			continue
 		}
-
-		// Fold older turns into a single Base+Delta summary
-		snippet := strings.TrimSpace(content)
-		if len(snippet) > 120 {
-			snippet = snippet[:120] + "..."
-		}
-		oldSummary = append(oldSummary, fmt.Sprintf("[%s] %s", role, snippet))
-		methods = appendUnique(methods, "base_delta_manifest")
-	}
-
-	if len(oldSummary) > 0 {
-		deltaMsg := map[string]any{
-			"role":    "system",
-			"content": "OJAS_DELTA_HISTORY: " + strings.Join(oldSummary, " | "),
-		}
-		// Insert after initial system prompt if present
-		if len(out) > 0 {
-			if first, ok := out[0].(map[string]any); ok && first["role"] == "system" {
-				out = append([]any{out[0], deltaMsg}, out[1:]...)
-				return out, methods
-			}
-		}
-		out = append([]any{deltaMsg}, out...)
+		clone := maps.Clone(mm)
+		clone["content"] = compact
+		out[i] = clone
+		methods = []string{"duplicate_log_removal"}
 	}
 	return out, methods
-}
-
-func cloneMap(m map[string]any) map[string]any {
-	c := make(map[string]any, len(m))
-	for k, v := range m {
-		c[k] = v
-	}
-	return c
-}
-
-func appendUnique(s []string, v string) []string {
-	for _, x := range s {
-		if x == v {
-			return s
-		}
-	}
-	return append(s, v)
 }

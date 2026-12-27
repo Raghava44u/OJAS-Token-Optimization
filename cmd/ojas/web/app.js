@@ -39,12 +39,14 @@ async function renderView(view) {
     container.innerHTML = `
       <div class="grid">
         <div class="card"><h3>Total Requests</h3><div class="val">${s.total_requests || 0}</div></div>
-        <div class="card"><h3>Original Tokens</h3><div class="val">${(s.total_baseline_tokens || 0).toLocaleString()}</div></div>
-        <div class="card"><h3>Optimized Tokens</h3><div class="val">${(s.total_optimized_tokens || 0).toLocaleString()}</div></div>
-        <div class="card"><h3>Tokens Saved</h3><div class="val" style="color:var(--green)">${(s.total_tokens_saved || 0).toLocaleString()} (${s.avg_reduction_percent || 0}%)</div></div>
-        <div class="card"><h3>Actual Cost</h3><div class="val">$${(s.total_actual_cost_usd || 0).toFixed(4)}</div></div>
-        <div class="card"><h3>Estimated Savings</h3><div class="val" style="color:var(--green)">$${(s.total_cost_saved_usd || 0).toFixed(4)}</div></div>
+        <div class="card"><h3>Estimated Original Tokens</h3><div class="val">${(s.total_baseline_tokens || 0).toLocaleString()}</div></div>
+        <div class="card"><h3>Estimated Optimized Tokens</h3><div class="val">${(s.total_optimized_tokens || 0).toLocaleString()}</div></div>
+        <div class="card"><h3>Estimated Tokens Saved</h3><div class="val" style="color:var(--green)">${(s.total_tokens_saved || 0).toLocaleString()} (${s.avg_reduction_percent || 0}%)</div></div>
+        <div class="card"><h3>Provider-reported input</h3><div class="val">${s.input_reports ? s.provider_reported_input_tokens.toLocaleString() : 'Unavailable'}</div>From ${s.input_reports || 0} reports</div>
+        <div class="card"><h3>Provider-reported output</h3><div class="val">${s.output_reports ? s.provider_reported_output_tokens.toLocaleString() : 'Unavailable'}</div>From ${s.output_reports || 0} reports</div>
+        <div class="card"><h3>Verified API cost</h3><div class="val">Unavailable</div>No billing records connected</div>
       </div>
+      <p>Estimates compare local context before and after optimization. MCP and hooks cannot confirm model usage or subscription savings.</p>
       <div class="card"><h3>Local Gateway Endpoint</h3><pre>${data.gateway}</pre></div>
     `;
   } else if (view === 'repos' || view === 'indexing') {
@@ -68,8 +70,9 @@ async function renderView(view) {
     const providers = await api('/api/providers');
     container.innerHTML = `
       <div class="card" style="margin-bottom:16px">
-        <h3>Store Provider API Key (OS Keychain)</h3>
-        <input id="prov-name" placeholder="openai | anthropic | gemini | deepseek" />
+        <h3>Optional API gateway only</h3>
+        <p>Editor MCP tools and hooks use your existing account. They need no provider key. Only store a separate API credential here for direct gateway requests.</p>
+        <input id="prov-name" placeholder="openai | gemini | deepseek | custom" />
         <input id="prov-key" type="password" placeholder="Paste API key (stored in OS Keychain)" />
         <button class="primary" onclick="saveProvider()">Save to OS Keychain</button>
       </div>
@@ -84,8 +87,8 @@ async function renderView(view) {
       <div class="card">
         <h3>Request History &amp; Applied Optimizations</h3>
         <table>
-          <thead><tr><th>ID</th><th>Model</th><th>Baseline</th><th>Optimized</th><th>Saved</th><th>Methods</th></tr></thead>
-          <tbody>${hist.slice().reverse().map(h => `<tr><td>${h.request_id}</td><td>${h.model}</td><td>${h.estimated_baseline_input_tokens}</td><td>${h.optimized_input_tokens}</td><td>${h.tokens_saved} (${h.reduction_percent}%)</td><td>${(h.optimization_methods || []).join(', ')}</td></tr>`).join('') || '<tr><td colspan="6">No requests recorded yet.</td></tr>'}</tbody>
+          <thead><tr><th>ID</th><th>Model</th><th>Est. original</th><th>Est. optimized</th><th>Estimated saved</th><th>Methods</th></tr></thead>
+          <tbody>${hist.slice().reverse().map(h => `<tr><td>${h.request_id}</td><td>${h.model || 'Undisclosed'}</td><td>${h.estimated_baseline_input_tokens}</td><td>${h.optimized_input_tokens}</td><td>${h.tokens_saved} (${h.reduction_percent}%)</td><td>${(h.optimization_methods || []).join(', ')}</td></tr>`).join('') || '<tr><td colspan="6">No requests recorded yet.</td></tr>'}</tbody>
         </table>
       </div>`;
   } else if (view === 'security') {

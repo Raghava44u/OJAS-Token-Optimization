@@ -26,7 +26,7 @@ func TestCleanMCPInstallConnectAndReconnect(t *testing.T) {
 	}
 	t.Setenv("OJAS_DATA_DIR", filepath.Join(dir, "state"))
 	manager := &onboard.Manager{StateDir: os.Getenv("OJAS_DATA_DIR"), Executable: exe}
-	for _, id := range []string{"vscode", "cursor", "antigravity", "claude", "gemini"} {
+	for _, id := range []string{"vscode", "copilot", "cursor", "antigravity", "claude", "gemini"} {
 		key := "mcpServers"
 		if id == "vscode" {
 			key = "servers"

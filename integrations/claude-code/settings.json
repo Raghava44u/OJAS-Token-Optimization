@@ -1,21 +1,7 @@
 {
-  "mcpServers": {
-    "ojas-layer": {
-      "command": "ojas",
-      "args": ["mcp"]
-    }
-  },
   "hooks": {
-    "UserPromptSubmit": [
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "ojas analytics"
-          }
-        ]
-      }
+    "PostToolUse": [
+      { "matcher": "^Bash$", "hooks": [{ "type": "command", "command": "ojas hook claude", "timeout": 5 }] }
     ]
   }
 }
