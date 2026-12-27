@@ -84,24 +84,49 @@ func onboarding(command string, args []string, manager *onboard.Manager) (bool, 
 }
 
 func setup(ctx context.Context, args []string, manager *onboard.Manager) error {
-	if len(args) > 0 {
-		return change(ctx, manager, args, "connect")
+	autoConfirm := false
+	var explicit []string
+	for _, a := range args {
+		if a == "--yes" || a == "-y" {
+			autoConfirm = true
+		} else {
+			explicit = append(explicit, a)
+		}
 	}
-	var selected []string
+	if len(explicit) > 0 {
+		return change(ctx, manager, explicit, "connect")
+	}
+	var detected []string
 	fmt.Println("Detected MCP-compatible applications:")
 	for _, client := range manager.Clients {
 		if client.Installed {
 			fmt.Printf("  %-13s %s\n", client.ID, client.Name)
-			selected = append(selected, client.ID)
+			detected = append(detected, client.ID)
 		}
 	}
-	if len(selected) == 0 {
+	if len(detected) == 0 {
 		fmt.Println("No supported local clients detected.")
+		fmt.Println("You can still connect manually with: ojas connect <client_id>")
+		fmt.Println("Supported IDs: vscode, copilot, cursor, antigravity, codex, claude, gemini")
 		return nil
 	}
-	fmt.Print("Enter client IDs separated by spaces, or press Enter to leave setup: ")
+	if autoConfirm {
+		return change(ctx, manager, detected, "connect")
+	}
+	fmt.Printf("\nConnect all detected [%s]?\n", strings.Join(detected, " "))
+	fmt.Print("Press Enter or type 'y' to confirm, enter client IDs (e.g. vscode cursor), or 'n' to skip: ")
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-	return change(ctx, manager, strings.Fields(line), "connect")
+	choice := strings.TrimSpace(line)
+	lower := strings.ToLower(choice)
+	switch lower {
+	case "", "y", "yes", "all":
+		return change(ctx, manager, detected, "connect")
+	case "n", "no", "q", "quit", "skip":
+		fmt.Println("Setup skipped. No client configurations were modified.")
+		return nil
+	default:
+		return change(ctx, manager, strings.Fields(choice), "connect")
+	}
 }
 func change(ctx context.Context, manager *onboard.Manager, ids []string, action string) error {
 	var failures []error

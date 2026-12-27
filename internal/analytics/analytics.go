@@ -54,6 +54,7 @@ type Summary struct {
 	AvgReductionPercent  float64        `json:"avg_reduction_percent"`
 	ByModel              map[string]int `json:"by_model"`
 	ByProject            map[string]int `json:"by_project"`
+	ByPlatform           map[string]int `json:"by_platform"`
 }
 
 var tokenSplitRe = regexp.MustCompile(`[A-Za-z0-9_]+|[^\sA-Za-z0-9_]`)
@@ -181,6 +182,7 @@ func (s *Store) Summarize() (Summary, error) {
 		SavingsBasis: "estimated_context",
 		ByModel:      make(map[string]int),
 		ByProject:    make(map[string]int),
+		ByPlatform:   make(map[string]int),
 	}
 	for _, r := range recs {
 		sum.TotalRequests++
@@ -204,6 +206,9 @@ func (s *Store) Summarize() (Summary, error) {
 		}
 		if r.Project != "" {
 			sum.ByProject[r.Project] += r.TokensSaved
+		}
+		if r.Environment != "" {
+			sum.ByPlatform[r.Environment] += r.TokensSaved
 		}
 	}
 	if sum.TotalBaselineTokens > 0 {
