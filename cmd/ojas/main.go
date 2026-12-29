@@ -75,6 +75,22 @@ func main() {
 
 	switch cmd {
 
+	case "exec":
+		os.Exit(runExecCLI(eng, os.Args[2:], false))
+
+	case "bypass":
+		os.Exit(runExecCLI(eng, os.Args[2:], true))
+
+	case "recover":
+		if err := runRecoverCLI(eng, os.Args[2:]); err != nil {
+			log.Fatalf("recover error: %v", err)
+		}
+
+	case "filters":
+		if err := runFiltersCLI(os.Args[2:]); err != nil {
+			log.Fatalf("filters error: %v", err)
+		}
+
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)
 		addr := fs.String("addr", "127.0.0.1:4242", "HTTP listen address")
@@ -159,12 +175,9 @@ func main() {
 		fmt.Println(string(out))
 
 	case "analytics":
-		sum, err := eng.Analytics.Summarize()
-		if err != nil {
+		if err := runAnalyticsCLI(eng, os.Args[2:]); err != nil {
 			log.Fatalf("analytics error: %v", err)
 		}
-		out, _ := json.MarshalIndent(sum, "", "  ")
-		fmt.Println(string(out))
 
 	default:
 		if strings.HasPrefix(cmd, "-") {
@@ -184,6 +197,10 @@ Usage:
   ojas serve [--addr 127.0.0.1:4242]   Start local dashboard & AI gateway
   ojas mcp                             Start MCP server over stdio
   ojas hook <client>                   Process one supported host hook via stdio
+  ojas exec [--raw-recovery] -- <cmd>  Execute command once and optimize output
+  ojas bypass -- <cmd>                 Execute command once without output filtering
+  ojas recover <output-id>             Recover stored raw command output locally
+  ojas filters list|inspect|test       Inspect and test command-output filters
   ojas index <repo_path>               Index or incrementally update a repository
   ojas optimize --repo <p> --query <q> Optimize context for a task [--format json|text] [--include-details] [--log <f>] [--model <m>]
   ojas distill <log_file>              Distill noisy terminal/test logs
@@ -196,6 +213,6 @@ Usage:
   ojas start | stop | restart           Manage the local gateway
   ojas desktop                         Open Integrations and start the gateway
   ojas uninstall                       Stop the gateway and disconnect managed clients
-  ojas analytics                       Show local context estimates and reported usage
+  ojas analytics [savings|commands|task|session] Show local context estimates and reported usage
   ojas version                         Print version`)
 }

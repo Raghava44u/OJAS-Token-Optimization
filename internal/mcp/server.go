@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
+	"github.com/Raghava44u/OJAS-Token-Optimization/internal/cmdopt"
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/distiller"
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/engine"
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/security"
@@ -191,12 +194,69 @@ func (s *Server) handleToolCall(id json.RawMessage, rawParams json.RawMessage) r
 		resultText = raw
 
 	case "ojas_get_analytics":
-		sum, err := s.Engine.Analytics.Summarize()
+		scope, _ := params.Arguments["scope"].(string)
+		var payload any
+		var err error
+		switch scope {
+		case "commands":
+			payload, err = s.Engine.Analytics.SummarizeCommands()
+		case "tasks":
+			payload, err = s.Engine.Analytics.SummarizeTasks()
+		case "history":
+			payload, err = s.Engine.Analytics.SummarizeHistory()
+		default:
+			payload, err = s.Engine.Analytics.Summarize()
+		}
 		if err != nil {
 			return toolErr(id, err)
 		}
-		b, _ := json.Marshal(sum)
+		b, _ := json.Marshal(payload)
 		resultText = string(b)
+
+	case "ojas_optimize_command_output":
+		command, _ := params.Arguments["command"].(string)
+		rawOut, _ := params.Arguments["stdout"].(string)
+		rawErr, _ := params.Arguments["stderr"].(string)
+		exitCode := 0
+		if ec, ok := params.Arguments["exit_code"].(float64); ok {
+			exitCode = int(ec)
+		}
+		spec := cmdopt.ParseCommand(strings.Fields(command))
+		res := cmdopt.OptimizeCaptured(spec, security.RedactSecrets(rawOut), security.RedactSecrets(rawErr), exitCode, cmdopt.ExecOptions{})
+		b, _ := json.Marshal(res)
+		resultText = string(b)
+
+	case "ojas_list_filters":
+		name, _ := params.Arguments["name"].(string)
+		if name != "" {
+			info, ok := cmdopt.InspectFilter(name)
+			if !ok {
+				return toolErr(id, fmt.Errorf("filter %q not found", name))
+			}
+			b, _ := json.Marshal(info)
+			resultText = string(b)
+		} else {
+			b, _ := json.Marshal(cmdopt.BuiltInFilters())
+			resultText = string(b)
+		}
+
+	case "ojas_recover_output":
+		outputID, _ := params.Arguments["output_id"].(string)
+		workDir, _ := params.Arguments["repo_path"].(string)
+		errorsOnly, _ := params.Arguments["errors_only"].(bool)
+		startLine, endLine := 0, 0
+		if v, ok := params.Arguments["start_line"].(float64); ok {
+			startLine = int(v)
+		}
+		if v, ok := params.Arguments["end_line"].(float64); ok {
+			endLine = int(v)
+		}
+		store := cmdopt.NewRecoveryStore(filepath.Join(s.Engine.HomeDir, "recovery"))
+		recovered, err := store.Recover(outputID, workDir, startLine, endLine, errorsOnly)
+		if err != nil {
+			return toolErr(id, err)
+		}
+		resultText = recovered
 
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: -32601, Message: "unknown tool: " + params.Name}}
@@ -290,10 +350,51 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "ojas_get_analytics",
-			"description": "Return token consumption, savings, and cost analytics summary.",
+			"description": "Return token consumption, savings, and command/task analytics summary.",
 			"inputSchema": map[string]any{
-				"type":       "object",
-				"properties": map[string]any{},
+				"type": "object",
+				"properties": map[string]any{
+					"scope": map[string]any{"type": "string", "description": "Optional scope: summary (default), commands, tasks, or history."},
+				},
+			},
+		},
+		{
+			"name":        "ojas_optimize_command_output",
+			"description": "Optimize already-captured command stdout/stderr using OJAS command-specific filters without executing any command.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"command":   map[string]any{"type": "string"},
+					"stdout":    map[string]any{"type": "string"},
+					"stderr":    map[string]any{"type": "string"},
+					"exit_code": map[string]any{"type": "integer"},
+				},
+				"required": []string{"command", "stdout"},
+			},
+		},
+		{
+			"name":        "ojas_list_filters",
+			"description": "List available built-in command filters or inspect a specific filter.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"name": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			"name":        "ojas_recover_output",
+			"description": "Recover stored raw command output by output_id within the authorized workspace.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"output_id":   map[string]any{"type": "string"},
+					"repo_path":   map[string]any{"type": "string"},
+					"start_line":  map[string]any{"type": "integer"},
+					"end_line":    map[string]any{"type": "integer"},
+					"errors_only": map[string]any{"type": "boolean"},
+				},
+				"required": []string{"output_id"},
 			},
 		},
 	}
