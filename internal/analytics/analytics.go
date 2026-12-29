@@ -38,6 +38,94 @@ type RequestRecord struct {
 	OptimizationMs      float64   `json:"optimization_overhead_ms"`
 	RetrievalCount      int       `json:"retrieval_requests"`
 	Bypassed            bool      `json:"bypassed"`
+	Category            string    `json:"category,omitempty"`
+	CommandName         string    `json:"command_name,omitempty"`
+	FilterUsed          string    `json:"filter_used,omitempty"`
+	RawBytes            int       `json:"raw_bytes,omitempty"`
+	OptimizedBytes      int       `json:"optimized_bytes,omitempty"`
+	FilterFailed        bool      `json:"filter_failed,omitempty"`
+	FallbackUsed        bool      `json:"fallback_used,omitempty"`
+	RecoveryRequested   bool      `json:"recovery_requested,omitempty"`
+	TaskID              string    `json:"task_id,omitempty"`
+	SessionID           string    `json:"session_id,omitempty"`
+	ModelCalls          int       `json:"model_calls,omitempty"`
+	ToolCalls           int       `json:"tool_calls,omitempty"`
+	RepeatedTools       int       `json:"repeated_tools,omitempty"`
+	FailedOps           int       `json:"failed_ops,omitempty"`
+	IncreasedTokens     bool      `json:"increased_tokens,omitempty"`
+}
+
+// CommandStat aggregates metrics for a single command or category.
+type CommandStat struct {
+	Command          string  `json:"command"`
+	FilterUsed       string  `json:"filter_used"`
+	Processed        int     `json:"processed"`
+	Optimized        int     `json:"optimized"`
+	Bypassed         int     `json:"bypassed"`
+	FilterFailures   int     `json:"filter_failures"`
+	Fallbacks        int     `json:"fallbacks"`
+	Recoveries       int     `json:"recoveries"`
+	RawBytes         int     `json:"raw_bytes"`
+	OptimizedBytes   int     `json:"optimized_bytes"`
+	OriginalTokens   int     `json:"original_tokens"`
+	OptimizedTokens  int     `json:"optimized_tokens"`
+	TokensSaved      int     `json:"tokens_saved"`
+	ReductionPercent float64 `json:"reduction_percent"`
+	AvgLatencyMs     float64 `json:"avg_latency_ms"`
+}
+
+// CommandSummary aggregates all command-level optimization metrics.
+type CommandSummary struct {
+	TotalProcessed  int           `json:"total_processed"`
+	TotalOptimized  int           `json:"total_optimized"`
+	TotalBypassed   int           `json:"total_bypassed"`
+	FilterFailures  int           `json:"filter_failures"`
+	FallbackCount   int           `json:"fallback_count"`
+	RecoveryCount   int           `json:"recovery_count"`
+	OriginalTokens  int           `json:"original_tokens"`
+	OptimizedTokens int           `json:"optimized_tokens"`
+	TokensSaved     int           `json:"tokens_saved"`
+	AvgReductionPct float64       `json:"avg_reduction_percent"`
+	AvgLatencyMs    float64       `json:"avg_latency_ms"`
+	Commands        []CommandStat `json:"commands"`
+}
+
+// TaskDiagnostic highlights workflows where aggressive compression or retries increased cost.
+type TaskDiagnostic struct {
+	TaskID               string   `json:"task_id"`
+	ModelCalls           int      `json:"model_calls"`
+	ToolCalls            int      `json:"tool_calls"`
+	RepeatedTools        int      `json:"repeated_tools"`
+	FailedOps            int      `json:"failed_ops"`
+	AdditionalRetrievals int      `json:"additional_retrievals"`
+	EstimatedSaved       int      `json:"estimated_saved"`
+	ProviderReportedIn   int      `json:"provider_reported_input_tokens"`
+	IncreasedConsumption bool     `json:"increased_consumption"`
+	Warnings             []string `json:"warnings,omitempty"`
+}
+
+// TaskSummary aggregates workflow-level metrics and retry/regression diagnostics.
+type TaskSummary struct {
+	TotalTasks          int              `json:"total_tasks"`
+	TotalModelCalls     int              `json:"total_model_calls"`
+	TotalToolCalls      int              `json:"total_tool_calls"`
+	TotalRepeatedTools  int              `json:"total_repeated_tools"`
+	TotalFailedOps      int              `json:"total_failed_ops"`
+	TotalRetrievals     int              `json:"total_retrievals"`
+	RegressionCount     int              `json:"regression_count"`
+	Tasks               []TaskDiagnostic `json:"tasks"`
+	Recommendations     []string         `json:"recommendations"`
+}
+
+// HistoryBreakdown provides daily, weekly, monthly, and entity-level groupings.
+type HistoryBreakdown struct {
+	Daily     map[string]int `json:"daily"`
+	Weekly    map[string]int `json:"weekly"`
+	Monthly   map[string]int `json:"monthly"`
+	ByRepo    map[string]int `json:"by_repo"`
+	BySession map[string]int `json:"by_session"`
+	ByCommand map[string]int `json:"by_command"`
+	ByTask    map[string]int `json:"by_task"`
 }
 
 // Summary aggregates metrics across all recorded requests.
@@ -215,6 +303,184 @@ func (s *Store) Summarize() (Summary, error) {
 		sum.AvgReductionPercent = math.Round((float64(sum.TotalTokensSaved)/float64(sum.TotalBaselineTokens))*10000) / 100
 	}
 	return sum, nil
+}
+
+// SummarizeCommands aggregates command-level optimization metrics.
+func (s *Store) SummarizeCommands() (CommandSummary, error) {
+	recs, err := s.List()
+	if err != nil {
+		return CommandSummary{}, err
+	}
+	byCmd := map[string]*CommandStat{}
+	latSum := map[string]float64{}
+	var totalLat float64
+	out := CommandSummary{}
+	for _, r := range recs {
+		if r.Category != "command" && r.CommandName == "" {
+			continue
+		}
+		name := r.CommandName
+		if name == "" {
+			name = "unknown"
+		}
+		st, ok := byCmd[name]
+		if !ok {
+			st = &CommandStat{Command: name, FilterUsed: r.FilterUsed}
+			byCmd[name] = st
+		}
+		st.Processed++
+		out.TotalProcessed++
+		if r.Bypassed {
+			st.Bypassed++
+			out.TotalBypassed++
+		} else {
+			st.Optimized++
+			out.TotalOptimized++
+		}
+		if r.FilterFailed {
+			st.FilterFailures++
+			out.FilterFailures++
+		}
+		if r.FallbackUsed {
+			st.Fallbacks++
+			out.FallbackCount++
+		}
+		if r.RecoveryRequested {
+			st.Recoveries++
+			out.RecoveryCount++
+		}
+		st.RawBytes += r.RawBytes
+		st.OptimizedBytes += r.OptimizedBytes
+		st.OriginalTokens += r.EstimatedBaselineIn
+		st.OptimizedTokens += r.OptimizedIn
+		saved := max(0, r.EstimatedBaselineIn-r.OptimizedIn)
+		if !r.Bypassed {
+			st.TokensSaved += saved
+			out.TokensSaved += saved
+		}
+		out.OriginalTokens += r.EstimatedBaselineIn
+		out.OptimizedTokens += r.OptimizedIn
+		latSum[name] += r.OptimizationMs
+		totalLat += r.OptimizationMs
+	}
+	for name, st := range byCmd {
+		if st.OriginalTokens > 0 {
+			st.ReductionPercent = math.Round((float64(st.TokensSaved)/float64(st.OriginalTokens))*10000) / 100
+		}
+		if st.Processed > 0 {
+			st.AvgLatencyMs = math.Round((latSum[name]/float64(st.Processed))*100) / 100
+		}
+		out.Commands = append(out.Commands, *st)
+	}
+	if out.OriginalTokens > 0 {
+		out.AvgReductionPct = math.Round((float64(out.TokensSaved)/float64(out.OriginalTokens))*10000) / 100
+	}
+	if out.TotalProcessed > 0 {
+		out.AvgLatencyMs = math.Round((totalLat/float64(out.TotalProcessed))*100) / 100
+	}
+	return out, nil
+}
+
+// SummarizeTasks evaluates task-level consumption and detects retry/compression regressions.
+func (s *Store) SummarizeTasks() (TaskSummary, error) {
+	recs, err := s.List()
+	if err != nil {
+		return TaskSummary{}, err
+	}
+	byTask := map[string]*TaskDiagnostic{}
+	out := TaskSummary{}
+	for _, r := range recs {
+		tid := r.TaskID
+		if tid == "" {
+			tid = r.SessionID
+		}
+		if tid == "" {
+			continue
+		}
+		td, ok := byTask[tid]
+		if !ok {
+			td = &TaskDiagnostic{TaskID: tid}
+			byTask[tid] = td
+		}
+		td.ModelCalls += r.ModelCalls
+		td.ToolCalls += r.ToolCalls
+		td.RepeatedTools += r.RepeatedTools
+		td.FailedOps += r.FailedOps
+		td.AdditionalRetrievals += r.RetrievalCount
+		td.EstimatedSaved += max(0, r.EstimatedBaselineIn-r.OptimizedIn)
+		td.ProviderReportedIn += r.ProviderReportedIn
+		if r.IncreasedTokens {
+			td.IncreasedConsumption = true
+		}
+	}
+	for _, td := range byTask {
+		if td.RepeatedTools > 0 {
+			td.Warnings = append(td.Warnings, "repeated tool calls detected; verify context completeness")
+		}
+		if td.FailedOps > 0 && td.AdditionalRetrievals > 0 {
+			td.Warnings = append(td.Warnings, "failed operation followed by extra retrieval; consider conservative compression")
+		}
+		if td.IncreasedConsumption {
+			out.RegressionCount++
+			td.Warnings = append(td.Warnings, "net token consumption increased on this task")
+		}
+		out.TotalTasks++
+		out.TotalModelCalls += td.ModelCalls
+		out.TotalToolCalls += td.ToolCalls
+		out.TotalRepeatedTools += td.RepeatedTools
+		out.TotalFailedOps += td.FailedOps
+		out.TotalRetrievals += td.AdditionalRetrievals
+		out.Tasks = append(out.Tasks, *td)
+	}
+	if out.RegressionCount > 0 {
+		out.Recommendations = append(out.Recommendations, "Enable conservative compression or raw-output recovery for failing test/build commands to prevent retry loops.")
+	}
+	if out.TotalRepeatedTools > 0 {
+		out.Recommendations = append(out.Recommendations, "Preserve dependency closures and error context to minimize repeated tool invocations.")
+	}
+	return out, nil
+}
+
+// SummarizeHistory groups token savings across time periods and dimensions.
+func (s *Store) SummarizeHistory() (HistoryBreakdown, error) {
+	recs, err := s.List()
+	if err != nil {
+		return HistoryBreakdown{}, err
+	}
+	hb := HistoryBreakdown{
+		Daily:     map[string]int{},
+		Weekly:    map[string]int{},
+		Monthly:   map[string]int{},
+		ByRepo:    map[string]int{},
+		BySession: map[string]int{},
+		ByCommand: map[string]int{},
+		ByTask:    map[string]int{},
+	}
+	for _, r := range recs {
+		saved := max(0, r.EstimatedBaselineIn-r.OptimizedIn)
+		if r.Bypassed {
+			saved = 0
+		}
+		if !r.Timestamp.IsZero() {
+			hb.Daily[r.Timestamp.Format("2006-01-02")] += saved
+			yr, wk := r.Timestamp.ISOWeek()
+			hb.Weekly[fmt.Sprintf("%04d-W%02d", yr, wk)] += saved
+			hb.Monthly[r.Timestamp.Format("2006-01")] += saved
+		}
+		if r.Project != "" {
+			hb.ByRepo[r.Project] += saved
+		}
+		if r.SessionID != "" {
+			hb.BySession[r.SessionID] += saved
+		}
+		if r.CommandName != "" {
+			hb.ByCommand[r.CommandName] += saved
+		}
+		if r.TaskID != "" {
+			hb.ByTask[r.TaskID] += saved
+		}
+	}
+	return hb, nil
 }
 
 // Clear deletes all recorded request history.

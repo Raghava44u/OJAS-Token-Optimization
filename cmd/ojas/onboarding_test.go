@@ -44,7 +44,7 @@ func TestCleanMCPInstallConnectAndReconnect(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s %s: %v", client.ID, action, err)
 			}
-			if action != "disconnect" && (status.Protocol != "2025-06-18" || len(status.Tools) != 6) {
+			if action != "disconnect" && (status.Protocol != "2025-06-18" || len(status.Tools) != 9) {
 				t.Fatalf("invalid MCP status: %+v", status)
 			}
 			contents, _ := os.ReadFile(client.Path)

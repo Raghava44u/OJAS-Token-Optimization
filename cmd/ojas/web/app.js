@@ -11,6 +11,8 @@ const titles = {
   costs: 'Cost Analytics',
   history: 'Request History',
   breakdown: 'Optimization Breakdown',
+  commands: 'Command Optimization',
+  tasks: 'Task Analytics',
   settings: 'Settings',
   security: 'Security & Privacy',
   logs: 'Logs & Diagnostics',
@@ -107,6 +109,60 @@ async function renderView(view) {
         <button class="primary" onclick="testDistill()">Distill Log</button>
         <pre id="distill-out"></pre>
       </div>`;
+  } else if (view === 'commands') {
+    const [cmdSum, filters] = await Promise.all([api('/api/commands'), api('/api/filters')]);
+    container.innerHTML = `
+      <div class="grid">
+        <div class="card"><h3>Commands Processed</h3><div class="val">${cmdSum.total_processed || 0}</div></div>
+        <div class="card"><h3>Optimized</h3><div class="val" style="color:var(--green)">${cmdSum.total_optimized || 0}</div></div>
+        <div class="card"><h3>Bypassed / Fallbacks</h3><div class="val">${(cmdSum.total_bypassed || 0) + (cmdSum.fallback_count || 0)}</div></div>
+        <div class="card"><h3>Avg Latency</h3><div class="val">${cmdSum.avg_latency_ms || 0} ms</div></div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Command-Level Savings</h3>
+        <table>
+          <thead><tr><th>Command</th><th>Filter</th><th>Processed</th><th>Saved Tokens</th><th>Reduction</th><th>Latency</th></tr></thead>
+          <tbody>${(cmdSum.commands || []).map(c => `<tr><td>${c.command}</td><td>${c.filter_used}</td><td>${c.processed}</td><td>${c.tokens_saved}</td><td>${c.reduction_percent}%</td><td>${c.avg_latency_ms} ms</td></tr>`).join('') || '<tr><td colspan="6">No commands recorded yet.</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Built-in Filters (${(filters || []).length})</h3>
+        <table>
+          <thead><tr><th>Name</th><th>Category</th><th>Description</th></tr></thead>
+          <tbody>${(filters || []).map(f => `<tr><td><code>${f.name}</code></td><td>${f.category}</td><td>${f.description}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>`;
+  } else if (view === 'tasks') {
+    const t = await api('/api/tasks');
+    container.innerHTML = `
+      <div class="grid">
+        <div class="card"><h3>Tasks Tracked</h3><div class="val">${t.total_tasks || 0}</div></div>
+        <div class="card"><h3>Model Calls</h3><div class="val">${t.total_model_calls || 0}</div></div>
+        <div class="card"><h3>Repeated Tools</h3><div class="val">${t.total_repeated_tools || 0}</div></div>
+        <div class="card"><h3>Regressions Detected</h3><div class="val">${t.regression_count || 0}</div></div>
+      </div>
+      ${(t.recommendations || []).length ? `<div class="card" style="margin-bottom:16px"><h3>Diagnostics</h3><ul>${t.recommendations.map(r => `<li>${r}</li>`).join('')}</ul></div>` : ''}
+      <div class="card">
+        <h3>Task Breakdown</h3>
+        <table>
+          <thead><tr><th>Task ID</th><th>Model Calls</th><th>Tool Calls</th><th>Repeats</th><th>Failed Ops</th><th>Est. Saved</th><th>Status</th></tr></thead>
+          <tbody>${(t.tasks || []).map(x => `<tr><td>${x.task_id}</td><td>${x.model_calls}</td><td>${x.tool_calls}</td><td>${x.repeated_tools}</td><td>${x.failed_ops}</td><td>${x.estimated_saved}</td><td>${x.increased_consumption ? 'Regression' : 'OK'}</td></tr>`).join('') || '<tr><td colspan="7">No task telemetry recorded yet.</td></tr>'}</tbody>
+        </table>
+      </div>`;
+  } else if (view === 'settings') {
+    const cfg = await api('/api/settings');
+    container.innerHTML = `
+      <div class="card">
+        <h3>Local Optimization Settings</h3>
+        <p>Stored locally in <code>~/.ojas/settings.json</code>. Does not activate editor hooks or modify system configurations.</p>
+        <label><input type="checkbox" id="cfg-repo" ${cfg.repo_optimization ? 'checked' : ''} /> Repository optimization</label><br/>
+        <label><input type="checkbox" id="cfg-cmd" ${cfg.command_optimization ? 'checked' : ''} /> Command output optimization</label><br/>
+        <label><input type="checkbox" id="cfg-cons" ${cfg.conservative_compression ? 'checked' : ''} /> Conservative compression</label><br/>
+        <label><input type="checkbox" id="cfg-rec" ${cfg.raw_output_retention ? 'checked' : ''} /> Raw-output recovery retention</label><br/>
+        <label><input type="checkbox" id="cfg-ana" ${cfg.analytics_enabled ? 'checked' : ''} /> Local analytics</label><br/>
+        <input id="cfg-bypass" value="${cfg.bypass_rules || ''}" placeholder="Bypass flags" style="margin-top:8px" />
+        <button class="primary" onclick="saveSettings()">Save Settings</button>
+      </div>`;
   } else {
     container.innerHTML = `<div class="card"><h3>Settings</h3><p>Gateway Address: <code>127.0.0.1:4242</code> | Local Store: <code>~/.ojas</code></p></div>`;
   }
@@ -134,6 +190,19 @@ window.testDistill = async () => {
   const raw_log = document.getElementById('raw-log').value;
   const res = await api('/api/distill', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ raw_log }) });
   document.getElementById('distill-out').textContent = JSON.stringify(res, null, 2);
+};
+
+window.saveSettings = async () => {
+  const body = {
+    repo_optimization: document.getElementById('cfg-repo').checked,
+    command_optimization: document.getElementById('cfg-cmd').checked,
+    conservative_compression: document.getElementById('cfg-cons').checked,
+    raw_output_retention: document.getElementById('cfg-rec').checked,
+    analytics_enabled: document.getElementById('cfg-ana').checked,
+    bypass_rules: document.getElementById('cfg-bypass').value,
+  };
+  await api('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  alert('Settings saved locally.');
 };
 
 async function renderIntegrations() {
