@@ -12,7 +12,8 @@ OJAS-Layer optimizes context locally for your existing coding agent. Your editor
 - **Log Distiller & Repeat Compactor** (`internal/distiller`): Strips ANSI escape codes, telemetry/debug noise, and internal runtime stack frames while preserving error assertions, warnings, and `file:line` references. Conservative automatic hooks collapse consecutive identical `debug`/`trace`/`telemetry`/`info`/`warn`/`log` lines with exact counts.
 - **Base + Delta Manifest** (`internal/manifest`): Replaces bloated multi-turn conversation logs with a compact frozen Base manifest, incremental Delta updates, and artifact pointers.
 - **Token Analytics & Local AI Gateway** (`internal/analytics`, `internal/gateway`): OpenAI-compatible gateway (`127.0.0.1:4242/v1/chat/completions`), streaming support, bypass headers, honest signed delta reporting (`raw_delta_tokens` / `increased_tokens`), and CSV/PDF-ready reporting.
-- **MCP Server & 12-Screen Dashboard** (`internal/mcp`, `cmd/ojas/web`): Native JSON-RPC 2.0 MCP server (`ojas mcp`) and embedded local web dashboard (`ojas serve`).
+- **MCP Server & 14-Screen Dashboard** (`internal/mcp`, `cmd/ojas/web`): Native JSON-RPC 2.0 MCP server (`ojas mcp`, 9 tools) and embedded local web dashboard (`ojas serve`).
+- **Command Output Optimization Engine (Phase 4)** (`internal/cmdopt`, `internal/router`): Safe CLI proxy (`ojas exec -- <cmd>`), Priority 1 & 2 command-specific filters, declarative TOML filter registry (`ojas filters`), optional workspace-isolated raw-output recovery (`ojas recover`), and unified repo+command routing. See [Phase 4 Architecture](docs/command-optimization-architecture.md), [Filter Reference](docs/command-filter-reference.md), [Benchmarks](docs/command-optimization-benchmarks.md), [Security & Safety](docs/security-and-safety.md), [RTK Analysis](docs/rtk-technical-analysis.md), and [Phase 4 Report](docs/phase4-implementation-report.md).
 
 ## Download & Quick Start
 
@@ -38,6 +39,11 @@ OJAS-Layer optimizes context locally for your existing coding agent. Your editor
 | `ojas setup [clients...]` | Auto-detect and connect local coding environments |
 | `ojas connect <clients...>` | Connect specific clients (e.g. `ojas connect vscode cursor antigravity codex claude`) |
 | `ojas disconnect <clients...>` | Remove only OJAS-managed registrations |
+| `ojas exec [--raw-recovery] -- <cmd>` | Execute a command once and optimize stdout/stderr safely |
+| `ojas bypass -- <cmd>` | Execute a command once without output filtering |
+| `ojas recover <output-id>` | Recover stored raw command output locally |
+| `ojas filters list\|inspect\|test` | List, inspect, and test command-output filters |
+| `ojas analytics [savings\|commands\|task\|session]` | Show local token, command, and task analytics |
 | `ojas status` | Show client setup and gateway status |
 | `ojas doctor` | Test the MCP handshake and show diagnostics |
 | `ojas index <repo_path>` | Index or incrementally update a repository |

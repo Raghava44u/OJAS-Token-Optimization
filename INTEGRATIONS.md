@@ -17,3 +17,9 @@ Open OJAS-Layer and choose **Integrations**, or use **ojas setup**. The applicat
 | Gemini CLI | OJAS writes the user settings MCP entry. Use /mcp in Gemini CLI to check availability. |
 
 See [Installation](INSTALLATION.md) for gateway and provider setup. MCP tools are invoked by the client and require no model traffic redirection. A configured gateway only processes API requests deliberately sent to it. The examples under integrations/ are for maintainers and custom integration scenarios.
+
+## Phase 4 Command Optimization & Model-Independent Boundaries
+
+- **Explicit CLI Proxy:** Use `ojas exec -- <command>` or `ojas bypass -- <command>` in any terminal or agent shell tool when automatic host hooks are unavailable.
+- **MCP Tools:** `ojas_optimize_command_output`, `ojas_list_filters`, and `ojas_recover_output` run on demand over stdio without executing arbitrary shell commands or modifying host permissions.
+- **Host Preservations:** All integrations preserve the user's selected model, existing subscription, system instructions, and host approval prompts.
