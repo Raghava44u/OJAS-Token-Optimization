@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -148,8 +149,15 @@ func TestRecoveryStoreSecurityAndRanges(t *testing.T) {
 func TestExecuteRunsOnceAndPreservesExitCode(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "runs.txt")
-	script := filepath.Join(dir, "once.sh")
-	content := fmt.Sprintf("#!/bin/sh\necho run >> %q\necho '--- PASS: TestA (0.00s)'\necho '--- PASS: TestB (0.00s)'\necho 'err_msg' >&2\nexit 7\n", marker)
+	var script string
+	var content string
+	if runtime.GOOS == "windows" {
+		script = filepath.Join(dir, "once.cmd")
+		content = fmt.Sprintf("@echo off\r\necho run>>\"%s\"\r\necho --- PASS: TestA (0.00s)\r\necho --- PASS: TestB (0.00s)\r\necho err_msg 1>&2\r\nexit /b 7\r\n", marker)
+	} else {
+		script = filepath.Join(dir, "once.sh")
+		content = fmt.Sprintf("#!/bin/sh\necho run >> %q\necho '--- PASS: TestA (0.00s)'\necho '--- PASS: TestB (0.00s)'\necho 'err_msg' >&2\nexit 7\n", marker)
+	}
 	if err := os.WriteFile(script, []byte(content), 0755); err != nil {
 		t.Fatal(err)
 	}

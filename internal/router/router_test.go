@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,8 +20,16 @@ func TestUnifiedRouterCombinedNoDoubleCompression(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "pay.go"), []byte("package pay\nfunc CalculatePayment() int { return 1500 }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	script := filepath.Join(dir, "test.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho '[DEBUG] waiting'\necho '[DEBUG] waiting'\necho '[DEBUG] waiting'\necho '[DEBUG] waiting'\necho 'ERROR: payment failed'\nexit 1\n"), 0755); err != nil {
+	var script string
+	var scriptContent string
+	if runtime.GOOS == "windows" {
+		script = filepath.Join(dir, "test.cmd")
+		scriptContent = "@echo off\r\necho [DEBUG] waiting\r\necho [DEBUG] waiting\r\necho [DEBUG] waiting\r\necho [DEBUG] waiting\r\necho ERROR: payment failed\r\nexit /b 1\r\n"
+	} else {
+		script = filepath.Join(dir, "test.sh")
+		scriptContent = "#!/bin/sh\necho '[DEBUG] waiting'\necho '[DEBUG] waiting'\necho '[DEBUG] waiting'\necho '[DEBUG] waiting'\necho 'ERROR: payment failed'\nexit 1\n"
+	}
+	if err := os.WriteFile(script, []byte(scriptContent), 0755); err != nil {
 		t.Fatal(err)
 	}
 
