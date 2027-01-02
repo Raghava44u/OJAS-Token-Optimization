@@ -56,6 +56,7 @@ func (s *AppServer) Handler() http.Handler {
 
 	// Local AI Gateway
 	mux.HandleFunc("/v1/chat/completions", s.Gateway.HandleOpenAIChat)
+	mux.HandleFunc("/v1/messages", s.Gateway.HandleAnthropicMessages)
 
 	// Dashboard & Integration REST API
 	mux.HandleFunc("/api/health", s.handleHealth)
@@ -93,7 +94,7 @@ func (s *AppServer) Handler() http.Handler {
 }
 
 func (s *AppServer) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "product": "OJAS-Layer", "version": "1.1.1"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "product": "OJAS-Layer", "version": "1.2.0"})
 }
 
 func (s *AppServer) handleOverview(w http.ResponseWriter, r *http.Request) {

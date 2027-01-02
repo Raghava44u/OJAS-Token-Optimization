@@ -32,6 +32,8 @@ func onboarding(command string, args []string, manager *onboard.Manager) (bool, 
 		return true, nil
 	case "setup":
 		return true, setup(ctx, args, manager)
+	case "init":
+		return true, initRepoCopilotHook(args)
 	case "connect", "disconnect":
 		if len(args) == 0 {
 			return true, errors.New("select a client with ojas setup or pass a client ID")
@@ -85,6 +87,39 @@ func onboarding(command string, args []string, manager *onboard.Manager) (bool, 
 	default:
 		return false, nil
 	}
+}
+
+func initRepoCopilotHook(args []string) error {
+	dir := "."
+	force := false
+	for _, a := range args {
+		if a == "--force" || a == "-f" {
+			force = true
+		} else if !strings.HasPrefix(a, "-") {
+			dir = a
+		}
+	}
+	target := dir + "/.github/hooks/ojas.json"
+	if runtime.GOOS == "windows" {
+		target = dir + `\.github\hooks\ojas.json`
+	}
+	if _, err := os.Stat(target); err == nil && !force {
+		fmt.Printf("Already exists: %s (use --force to overwrite)\n", target)
+		return nil
+	}
+	hookDir := dir + "/.github/hooks"
+	if runtime.GOOS == "windows" {
+		hookDir = dir + `\.github\hooks`
+	}
+	if err := os.MkdirAll(hookDir, 0755); err != nil {
+		return err
+	}
+	payload := "{\n  \"version\": 1,\n  \"hooks\": {\n    \"postToolUse\": [\n      { \"type\": \"command\", \"bash\": \"ojas hook copilot\", \"powershell\": \"ojas hook copilot\", \"timeoutSec\": 5 }\n    ]\n  }\n}\n"
+	if err := os.WriteFile(target, []byte(payload), 0644); err != nil {
+		return err
+	}
+	fmt.Printf("Created repo hook: %s\n", target)
+	return nil
 }
 
 func setup(ctx context.Context, args []string, manager *onboard.Manager) error {

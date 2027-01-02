@@ -10,6 +10,39 @@ import (
 	"github.com/Raghava44u/OJAS-Token-Optimization/internal/analytics"
 )
 
+const (
+	defaultExecTimeout = 10 * time.Minute
+	maxCaptureBytes    = 16 << 20 // 16 MiB per stream prevents runaway OOM
+)
+
+type limitedBuffer struct {
+	buf       bytes.Buffer
+	limit     int
+	truncated bool
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	rem := l.limit - l.buf.Len()
+	if rem <= 0 {
+		l.truncated = true
+		return len(p), nil
+	}
+	if len(p) > rem {
+		l.buf.Write(p[:rem])
+		l.truncated = true
+		return len(p), nil
+	}
+	return l.buf.Write(p)
+}
+
+func (l *limitedBuffer) String() string {
+	s := l.buf.String()
+	if l.truncated {
+		s += "\n[OJAS: output capped at 16 MiB to protect memory]"
+	}
+	return s
+}
+
 // Execute runs the requested command exactly once, captures stdout/stderr/exit code,
 // applies safe command-output optimization (or bypasses when unsafe/unsupported),
 // optionally saves raw output for recovery, and returns the validated result.
@@ -18,11 +51,13 @@ func Execute(ctx context.Context, argv []string, opts ExecOptions, store *Recove
 	if spec.Executable == "" {
 		return nil, errors.New("no command specified")
 	}
-	if opts.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
-		defer cancel()
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = defaultExecTimeout
 	}
+	var cancel context.CancelFunc
+	ctx, cancel = context.WithTimeout(ctx, timeout)
+	defer cancel()
 
 	t0 := time.Now()
 	cmd := exec.CommandContext(ctx, spec.Executable, spec.Args...)
@@ -33,9 +68,10 @@ func Execute(ctx context.Context, argv []string, opts ExecOptions, store *Recove
 		cmd.Env = opts.Env
 	}
 
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
+	stdoutBuf := &limitedBuffer{limit: maxCaptureBytes}
+	stderrBuf := &limitedBuffer{limit: maxCaptureBytes}
+	cmd.Stdout = stdoutBuf
+	cmd.Stderr = stderrBuf
 
 	runErr := cmd.Run()
 	exitCode := 0

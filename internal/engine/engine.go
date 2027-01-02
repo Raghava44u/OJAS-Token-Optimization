@@ -46,6 +46,7 @@ type OptimizeResult struct {
 	RawDeltaTokens   int                  `json:"raw_delta_tokens"`
 	IncreasedTokens  bool                 `json:"increased_tokens,omitempty"`
 	ReductionPercent float64              `json:"reduction_percent"`
+	SummaryBanner    string               `json:"summary_banner,omitempty"`
 	OverheadMs       float64              `json:"overhead_ms"`
 	AppliedMethods   []string             `json:"applied_methods"`
 }
@@ -237,6 +238,7 @@ func (e *Engine) Optimize(req OptimizeRequest) (*OptimizeResult, error) {
 		RawDeltaTokens:   rawDelta,
 		IncreasedTokens:  rawDelta < 0,
 		ReductionPercent: pct,
+		SummaryBanner:    e.FormatSummaryBanner(baseTok, optTok, saved, pct),
 		OverheadMs:       overheadMs,
 		AppliedMethods:   methods,
 	}, nil

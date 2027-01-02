@@ -35,39 +35,13 @@ func StripANSI(s string) string {
 // leading ISO timestamps when normalizeTimestamps is true), preserving exact counts
 // and never collapsing actionable error/warning lines silently.
 func DeduplicateLines(s string, normalizeTimestamps bool) string {
-	lines := strings.Split(s, "\n")
-	if len(lines) < 3 {
-		return s
+	var keyFn func(string) string
+	if normalizeTimestamps {
+		keyFn = func(line string) string {
+			return timestampRe.ReplaceAllString(line, "")
+		}
 	}
-	var out []string
-	i := 0
-	for i < len(lines) {
-		cur := lines[i]
-		key := cur
-		if normalizeTimestamps {
-			key = timestampRe.ReplaceAllString(cur, "")
-		}
-		j := i + 1
-		for j < len(lines) {
-			nextKey := lines[j]
-			if normalizeTimestamps {
-				nextKey = timestampRe.ReplaceAllString(lines[j], "")
-			}
-			if nextKey != key || strings.TrimSpace(key) == "" {
-				break
-			}
-			j++
-		}
-		count := j - i
-		out = append(out, cur)
-		if count >= 3 {
-			out = append(out, fmt.Sprintf("  [repeated %d times total]", count))
-		} else if count == 2 {
-			out = append(out, lines[i+1])
-		}
-		i = j
-	}
-	return strings.Join(out, "\n")
+	return distiller.CollapseConsecutiveLines(s, 3, keyFn, nil, "  [repeated %d times total]")
 }
 
 // RemoveProgressLines strips transient progress indicators while keeping errors/warnings.

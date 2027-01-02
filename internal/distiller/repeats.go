@@ -20,38 +20,64 @@ func isRepeatableLogLine(line string) bool {
 	return false
 }
 
+// CollapseConsecutiveLines collapses consecutive identical lines (or lines that
+// match after applying keyFn) when a run reaches minRun lines, preserving exact
+// line ordering and counts. Shared by distiller hooks and cmdopt filters.
+func CollapseConsecutiveLines(s string, minRun int, keyFn func(string) string, allowFn func(string) bool, labelFmt string) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) < minRun {
+		return s
+	}
+	var out []string
+	i := 0
+	for i < len(lines) {
+		cur := lines[i]
+		if allowFn != nil && !allowFn(cur) {
+			out = append(out, cur)
+			i++
+			continue
+		}
+		key := cur
+		if keyFn != nil {
+			key = keyFn(cur)
+		}
+		if strings.TrimSpace(key) == "" {
+			out = append(out, cur)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(lines) {
+			nextKey := lines[j]
+			if keyFn != nil {
+				nextKey = keyFn(lines[j])
+			}
+			if nextKey != key {
+				break
+			}
+			j++
+		}
+		count := j - i
+		out = append(out, cur)
+		if count >= minRun {
+			out = append(out, fmt.Sprintf(labelFmt, count))
+		} else {
+			out = append(out, lines[i+1:j]...)
+		}
+		i = j
+	}
+	return strings.Join(out, "\n")
+}
+
 // CompactRepeats is the conservative automatic path. Unlike explicit log
 // distillation it keeps every distinct line, ordering and repeat counts.
 func CompactRepeats(s string) string {
 	if len(s) < 256 || strings.Contains(s, "=== OJAS CONTEXT MANIFEST ===") {
 		return s
 	}
-	var out strings.Builder
-	for rest := s; rest != ""; {
-		line, tail, ok := strings.Cut(rest, "\n")
-		if !ok {
-			out.WriteString(rest)
-			break
-		}
-		rest = tail
-		line += "\n"
-		out.WriteString(line)
-		if !isRepeatableLogLine(line) {
-			continue
-		}
-		count := 1
-		for strings.HasPrefix(rest, line) {
-			count++
-			rest = rest[len(line):]
-		}
-		if count >= 4 {
-			fmt.Fprintf(&out, "[OJAS: preceding line occurred %d times total]\n", count)
-		} else {
-			out.WriteString(strings.Repeat(line, count-1))
-		}
-	}
-	if out.Len() >= len(s) {
+	compacted := CollapseConsecutiveLines(s, 4, nil, isRepeatableLogLine, "[OJAS: preceding line occurred %d times total]")
+	if len(compacted) >= len(s) {
 		return s
 	}
-	return out.String()
+	return compacted
 }

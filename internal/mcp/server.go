@@ -96,7 +96,7 @@ func (s *Server) HandleRequest(req rpcRequest) rpcResponse {
 				},
 				"serverInfo": map[string]any{
 					"name":    "ojas-layer",
-					"version": "1.1.1",
+					"version": "1.2.0",
 				},
 			},
 		}
@@ -157,6 +157,10 @@ func (s *Server) handleToolCall(id json.RawMessage, rawParams json.RawMessage) r
 		})
 		if err != nil {
 			return toolErr(id, err)
+		}
+		if format, _ := params.Arguments["format"].(string); format == "text" {
+			resultText = res.OptimizedContext
+			break
 		}
 		// The optimized context already embeds the manifest, log and folded source.
 		if details, _ := params.Arguments["include_details"].(bool); !details {
@@ -308,6 +312,7 @@ func toolDefinitions() []map[string]any {
 					"repo_path":       map[string]any{"type": "string"},
 					"query":           map[string]any{"type": "string"},
 					"include_details": map[string]any{"type": "boolean", "description": "Repeat embedded source and manifest as separate fields for structured clients."},
+					"format":          map[string]any{"type": "string", "enum": []string{"json", "text"}, "description": "Output format: json (compact default) or text (raw optimized_context with zero JSON overhead)."},
 					"raw_log":         map[string]any{"type": "string"},
 				},
 				"required": []string{"repo_path", "query"},

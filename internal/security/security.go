@@ -80,6 +80,9 @@ var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`github_pat_[0-9A-Za-z_]{20,}`),
 	regexp.MustCompile(`xox[baprs]-[0-9A-Za-z\-]{10,}`),
 	regexp.MustCompile(`xai-[0-9A-Za-z\-_]{16,}`),
+	regexp.MustCompile(`(?:sk|rk)_live_[0-9A-Za-z]{20,}`),
+	regexp.MustCompile(`hf_[0-9A-Za-z]{20,}`),
+	regexp.MustCompile(`eyJ[A-Za-z0-9\-_]{10,}\.eyJ[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}`),
 	regexp.MustCompile(`AKIA[0-9A-Z]{16}`),
 	regexp.MustCompile(`(?i)(authorization:\s*bearer\s+)[A-Za-z0-9\.\-_]+`),
 	regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`),
@@ -158,28 +161,6 @@ func secretsDir() (string, error) {
 		return "", err
 	}
 	return dir, nil
-}
-
-func storeLocalLockedSecret(service, account, secret string) error {
-	dir, err := secretsDir()
-	if err != nil {
-		return err
-	}
-	p := filepath.Join(dir, fmt.Sprintf("%s_%s.key", sanitizeName(service), sanitizeName(account)))
-	return os.WriteFile(p, []byte(secret), 0600)
-}
-
-func loadLocalLockedSecret(service, account string) (string, error) {
-	dir, err := secretsDir()
-	if err != nil {
-		return "", err
-	}
-	p := filepath.Join(dir, fmt.Sprintf("%s_%s.key", sanitizeName(service), sanitizeName(account)))
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(b)), nil
 }
 
 func sanitizeName(s string) string {

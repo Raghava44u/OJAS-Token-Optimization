@@ -3,6 +3,8 @@ on:
   push:
     branches: [ojas-optimization]
     tags: ["v*"]
+  pull_request:
+    branches: [ojas-optimization]
   workflow_dispatch:
 
 permissions:
@@ -107,6 +109,11 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Generate SHA256 checksums
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
